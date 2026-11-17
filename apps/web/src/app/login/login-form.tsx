@@ -5,6 +5,7 @@ import { useState } from "react";
 const ERRORS: Record<string, string> = {
   invalid_credentials: "อีเมลหรือรหัสผ่านไม่ถูกต้อง",
   invalid_body: "กรุณากรอกอีเมลและรหัสผ่าน",
+  too_many_attempts: "ใส่รหัสผ่านผิดหลายครั้ง กรุณารอ 15 นาทีแล้วลองใหม่",
 };
 
 export function LoginForm({ next }: { next: string }) {

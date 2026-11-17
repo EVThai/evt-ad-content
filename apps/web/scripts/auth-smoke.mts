@@ -48,4 +48,13 @@ check("project_admin ได้ projectCodes = [CU]", JSON.stringify(paMe.project
 await app.request("/api/auth/logout", { method: "POST", headers: { cookie } });
 check("logout แล้ว cookie เดิมใช้ไม่ได้", (await app.request("/api/auth/me", { headers: { cookie } })).status === 401);
 
+// AD-009: audit + จำกัด login ผิด
+const logs = await db.select().from(s.auditLogs);
+const actions = logs.map((l: any) => l.action);
+check("audit มี login / login_failed / logout", ["login", "login_failed", "logout"].every((a) => actions.includes(a)));
+check("audit ไม่เก็บอีเมลที่พิมพ์", !JSON.stringify(logs).includes("nobody@evthai.com"));
+for (let i = 0; i < 5; i++) await login("pa@evthai.com", "wrong");
+check("ผิด 5 ครั้ง → ครั้งต่อไป 429 แม้รหัสถูก", (await login("pa@evthai.com", "Passw0rd-12345")).status === 429);
+check("อีเมลอื่นไม่โดนล็อก", (await login("admin@evthai.com", "Passw0rd-12345")).status === 200);
+
 process.exitCode = fails ? 1 : 0;

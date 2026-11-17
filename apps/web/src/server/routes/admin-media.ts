@@ -5,6 +5,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { getDb, schema } from "@evt/ad-db";
 import { MEDIA_KINDS } from "@evt/ad-shared";
+import { audit } from "../audit";
 import { requireAdmin, type AdminEnv } from "../auth";
 import { presignUpload } from "../r2";
 
@@ -61,6 +62,7 @@ export const adminMediaRoutes = new Hono<AdminEnv>()
       height: b.height ?? null,
       uploadedBy: c.get("user").id,
     });
+    await audit({ userId: c.get("user").id, action: "create", entity: "media", entityId: id, detail: `${b.kind} ${b.bytes} bytes` });
     return c.json({ mediaId: id, uploadUrl: await presignUpload(key, b.mime), headers: { "Content-Type": b.mime } });
   })
 
@@ -74,5 +76,6 @@ export const adminMediaRoutes = new Hono<AdminEnv>()
       .where(and(eq(schema.mediaAssets.id, c.req.param("id")), eq(schema.mediaAssets.uploadedBy, c.get("user").id), isNull(schema.mediaAssets.sha256)))
       .returning({ id: schema.mediaAssets.id });
     if (!res.length) return c.json({ error: "not_found" }, 404);
+    await audit({ userId: c.get("user").id, action: "update", entity: "media", entityId: res[0].id, detail: "อัปโหลดเสร็จ (ยืนยัน sha256)" });
     return c.json({ ok: true });
   });
