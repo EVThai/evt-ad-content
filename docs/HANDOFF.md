@@ -5,8 +5,8 @@
 ## 1. สถานะ ณ 2026-11-17
 
 - มีโครงรีโปครบ: schema 20 ตาราง + migration `packages/db/drizzle/0000_init.sql`, API อุปกรณ์, API อัปโหลดสื่อ, cron, ตรรกะ manifest
-- ผ่าน `pnpm check-types` และ `next build` แล้ว · ตรรกะ manifest ผ่าน smoke test (หัวข้อ 6)
-- Git: remote `origin` = https://github.com/ahanthrik/evt-ad-content (branch `main`) — push แล้ว
+- ผ่าน `pnpm check-types`, `next build` และ `pnpm test` (30 ข้อ, หัวข้อ 6) · CI รันทุก push/PR
+- Git: remote `origin` = https://github.com/ahanthrik/evt-ad-content (branch `main`)
 - มี login/logout + layout หลังบ้าน + เมนูตาม role + audit log (AD-007/008/009) — หน้าเมนูยังเป็นหน้าว่างที่บอกเลขงาน
 - **ยังไม่มี:** Supabase/Vercel/R2 จริง (AD-003 – AD-006 ต้องมีคนสร้างบัญชี) · ยังไม่เคยทดสอบกับ Supabase จริง (ทดสอบกับ PGlite เท่านั้น)
 
@@ -19,8 +19,7 @@ copy apps\web\.env.example apps\web\.env.local   # แก้ค่าให้�
 pnpm db:migrate                                   # ใช้ MIGRATION_DATABASE_URL (Session pooler 5432)
 pnpm dev                                          # http://localhost:3010 · API ที่ /api/health
 pnpm check-types
-pnpm --filter @evt/ad-web smoke:manifest        # ตรวจกฎ manifest ด้วย PGlite
-pnpm --filter @evt/ad-web smoke:auth            # ตรวจ login/logout/audit/จำกัด login ผิด ด้วย PGlite
+pnpm test                                         # test ทั้งหมดด้วย PGlite (manifest, auth, device)
 ```
 
 ตั้งค่า Supabase ครั้งแรก: SQL Editor → `packages/db/scripts/supabase-setup.sql` (แก้รหัสผ่าน `evt_app` ก่อน) → `seed.sql` → `cron.sql` (D-7: Vercel Hobby ใช้ cron ได้วันละครั้ง จึงใช้ pg_cron)
@@ -89,7 +88,7 @@ pnpm --filter @evt/ad-db create-admin
 | `server/manifest.ts` | เสียงตามสาย + target ระดับสาย ยังปล่อยผ่านทั้งโครงการ | AD-501 |
 | `routes/auth.ts` | ยังไม่มีเปลี่ยนรหัสผ่าน / บังคับเปลี่ยนตอน login ครั้งแรก · การล็อก 15 นาทีต่ออีเมลอาจถูกใช้กันเจ้าของบัญชีไม่ให้ login ได้ | AD-101 |
 
-Smoke test ที่ใช้ตรวจ `buildManifest` (รันด้วย PGlite ไม่ต้องมี Postgres): สร้างแคมเปญ 8 แบบ (PR ถูก/ผิดโครงการ, หมวดถูกบล็อก, อนุมัติแล้ว/ยัง, ป้ายอื่น, system, ช่องทางเสียงอย่างเดียว) — จอป้ายที่ป้าย 101 ได้ `ระบบ/p1, PR จุฬา/p3, อาหาร อนุมัติ/p4` และเรียกซ้ำได้ ETag เดิม · นำไปทำเป็น test จริงใน AD-115
+Test (`apps/web/tests/`, รันด้วย PGlite + migration จริง ไม่ต้องมี Postgres/R2): `manifest.test.mts` กฎ `buildManifest` 16 ข้อ · `auth.test.mts` login/audit/จำกัด login ผิด · `device.test.mts` API อุปกรณ์ · ตัวช่วยสร้าง DB อยู่ที่ `tests/helpers/db.mts` · CI (`.github/workflows/ci.yml`) รัน `check-types` + `test` ทุก push/PR
 
 ## 7. ข้อควรระวัง
 
@@ -115,3 +114,4 @@ Smoke test ที่ใช้ตรวจ `buildManifest` (รันด้วย
 | 2026-11-17 | Claude (กับ Ahanthrik) | AD-002: merge commit README ของ GitHub (ประวัติไม่เชื่อมกัน) แล้ว push `main` | AD-003 (Supabase) / AD-004 (R2) |
 | 2026-11-17 | Claude (กับ Ahanthrik) | บันทึกการตัดสินใจ D-1, D-2, D-4, D-5 (บางส่วน), D-7, D-8 ใน PROJECT-PLAN · ปลด AD-104/109/110/301/405 เป็นรอเริ่ม | ค้าง D-3 (ชื่อโครงการนำร่อง), D-6 · ⚠ O-1 Vercel Hobby ห้ามใช้เชิงพาณิชย์ |
 | 2026-11-17 | Claude (กับ Ahanthrik) | AD-007 login/logout + create-admin · AD-009 audit log + จำกัด login ผิด · AD-008 layout/เมนูตาม role/proxy · ทดสอบ `smoke:auth` 15 ข้อ + `next dev` กับ PGlite (redirect, สิทธิ์ 3 role, open redirect) | เฟส 0 ที่เหลือ AD-003 – AD-006 ต้องมีคนสร้าง Supabase/R2/Vercel/Station key · โค้ดถัดไป AD-113/114/115 หรือ AD-101 |
+| 2026-11-17 | Claude (กับ Ahanthrik) | AD-113 โหลดสื่อได้เฉพาะใน manifest · AD-114 play log กรอง creative + ตอบ `rejected` · AD-115 `pnpm test` 30 ข้อ + CI | แจ้งทีมแอป Android: play-logs ตอบ `{accepted, rejected}` แล้ว (AD-206) · งานถัดไปที่ไม่ต้องรอ infra: AD-101 จัดการผู้ใช้ (+ role `ad_approver` ตาม D-8) |

@@ -16,7 +16,7 @@
 | AD-004 | สร้าง R2 bucket `evt-ad-media` (private, location hint APAC) + API token เฉพาะ bucket + CORS ให้โดเมนหลังบ้าน | S | — | รอเริ่ม | ตั้ง billing alert (O-5) |
 | AD-005 | สร้าง Vercel project (Root `apps/web`, region `sin1`) + env ตาม `.env.example` | S | AD-003, AD-004 | รอเริ่ม | ตรวจ `/api/health` |
 | AD-006 | ขอ Station API key สำหรับระบบนี้ + ตั้ง cron (`scripts/cron.sql` หรือ Vercel Cron) → รัน `sync-refs` ครั้งแรก | S | AD-005 | รอเริ่ม | ใช้ key แยกจากแอปเสียงตามสาย |
-| AD-007 | Login/logout หลังบ้าน (bcrypt + cookie `evt_ad_session` httpOnly, Secure, SameSite=Lax) + สคริปต์สร้าง super_admin คนแรก | M | AD-003 | เสร็จ | 2026-11-17 · `/api/auth/login`, `/logout`, `/me` + หน้า `/login` + `pnpm --filter @evt/ad-db create-admin` · session 12 ชม. · `smoke:auth` ผ่าน (PGlite) · ยังไม่ได้ทดสอบกับ Supabase จริง (รอ AD-003) |
+| AD-007 | Login/logout หลังบ้าน (bcrypt + cookie `evt_ad_session` httpOnly, Secure, SameSite=Lax) + สคริปต์สร้าง super_admin คนแรก | M | AD-003 | เสร็จ | 2026-11-17 · `/api/auth/login`, `/logout`, `/me` + หน้า `/login` + `pnpm --filter @evt/ad-db create-admin` · session 12 ชม. · test ใน `tests/auth.test.mts` · ยังไม่ได้ทดสอบกับ Supabase จริง (รอ AD-003) |
 | AD-008 | Layout หลังบ้าน + เมนู + ป้องกันหน้า (redirect ไป login) | M | AD-007 | เสร็จ | 2026-11-17 · `(admin)/layout.tsx` + เมนูตาม role (`nav.ts`) + `proxy.ts` redirect ไป `/login?next=` · หน้าเมนูเป็น placeholder บอกเลขงาน · ทดสอบกับ `next dev` + PGlite แล้ว |
 | AD-009 | Audit log helper (เขียน `audit_logs` ทุกการแก้แคมเปญ/อนุมัติ/อุปกรณ์) | S | AD-007 | เสร็จ | 2026-11-17 · `server/audit.ts` (`audit()`, `countRecent()`) · ใช้แล้วกับ login/logout + อัปโหลดสื่อ · login ผิด 5 ครั้ง/15 นาที/อีเมล → 429 · ไม่เก็บ IP/อีเมลที่พิมพ์ (เก็บ sha256) · route แคมเปญ/อุปกรณ์ต้องเรียก `audit()` เมื่อสร้างใน AD-106/111 |
 
@@ -36,9 +36,9 @@
 | AD-110 | กล่องอนุมัติของ project_admin (โฆษณา network_ad ที่ target โครงการตัวเอง) | M | AD-109, D-4 | รอเริ่ม | D-4: ค่าเริ่มต้น "ต้องอนุมัติ" = เปิด |
 | AD-111 | ลงทะเบียนอุปกรณ์ + ออก device key (แสดงครั้งเดียว) + หมุน key | M | AD-102 | รอเริ่ม | |
 | AD-112 | หน้า "ดูตัวอย่าง manifest" ของอุปกรณ์ (เรียก `buildManifest`) | S | AD-111 | รอเริ่ม | ใช้ตรวจกฎก่อนส่งจริง |
-| AD-113 | ปิดช่อง: `GET /device/media/:id` ต้องเป็นสื่อที่อยู่ใน manifest ของอุปกรณ์นั้น | S | — | เสร็จ | 2026-11-17 · สร้าง manifest แล้วตรวจว่ามี mediaId นี้ ไม่มี = 404 · `smoke:device` |
-| AD-114 | ปิดช่อง: `POST /device/play-logs` กรอง creative ที่ไม่มีอยู่ก่อน insert | S | — | เสร็จ | 2026-11-17 · รับเฉพาะ creative ที่แคมเปญ target โครงการของอุปกรณ์ · ตอบ `{accepted, rejected[clientLogId]}` (`PlayLogBatchResponse` ใน shared) — แอปลบ rejected ได้ · `smoke:device` |
-| AD-115 | Test อัตโนมัติของ `buildManifest` (pglite) ใน CI | M | — | กำลังทำ | ใช้สคริปต์ smoke test ใน HANDOFF เป็นจุดเริ่ม |
+| AD-113 | ปิดช่อง: `GET /device/media/:id` ต้องเป็นสื่อที่อยู่ใน manifest ของอุปกรณ์นั้น | S | — | เสร็จ | 2026-11-17 · สร้าง manifest แล้วตรวจว่ามี mediaId นี้ ไม่มี = 404 · `tests/device.test.mts` |
+| AD-114 | ปิดช่อง: `POST /device/play-logs` กรอง creative ที่ไม่มีอยู่ก่อน insert | S | — | เสร็จ | 2026-11-17 · รับเฉพาะ creative ที่แคมเปญ target โครงการของอุปกรณ์ · ตอบ `{accepted, rejected[clientLogId]}` (`PlayLogBatchResponse` ใน shared) — แอปลบ rejected ได้ · `tests/device.test.mts` |
+| AD-115 | Test อัตโนมัติของ `buildManifest` (pglite) ใน CI | M | — | เสร็จ | 2026-11-17 · `pnpm test` (node:test + PGlite) 30 ข้อ: manifest 16, auth 7, device 7 · แทน smoke script เดิม · ลองทำโค้ดเสียแล้ว test จับได้ · CI `.github/workflows/ci.yml` (ยังไม่เคยรันบน GitHub) |
 
 ## เฟส 2 — เชื่อมอุปกรณ์ (เป้าหมาย 23 ม.ค. 2027)
 

@@ -6,6 +6,7 @@
     "dev": "turbo run dev",
     "lint": "turbo run lint",
     "check-types": "turbo run check-types",
+    "test": "turbo run test",
     "db:generate": "pnpm --filter @evt/ad-db db:generate",
     "db:migrate": "pnpm --filter @evt/ad-db db:migrate",
     "db:studio": "pnpm --filter @evt/ad-db db:studio"
