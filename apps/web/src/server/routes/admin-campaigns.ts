@@ -2,6 +2,7 @@
 // target (AD-108) และ creative (AD-107) แยก route
 import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
+import { z } from "zod";
 import { getDb, schema } from "@evt/ad-db";
 import { audit } from "../audit";
 import { requireAdmin, type AdminEnv, type SessionUser } from "../auth";
@@ -15,9 +16,13 @@ import {
   rowToInput,
   type CampaignInput,
 } from "../campaigns";
+import { DEFAULT_PROJECT_SETTINGS } from "../projects";
+import { ACTION_LABELS, WORKFLOW_ACTIONS, canDo, nextStatus } from "../workflow";
 
 const s = schema;
 type Db = ReturnType<typeof getDb>;
+
+class ConflictError extends Error {}
 
 /** ตรวจว่าค่าที่อ้างถึงมีอยู่จริงและผู้ใช้มีสิทธิ์ · คืนข้อความภาษาไทย หรือ null */
 async function checkRefs(db: Db, u: SessionUser, v: CampaignInput) {
@@ -88,6 +93,65 @@ export const adminCampaignRoutes = new Hono<AdminEnv>()
     await db.update(s.campaigns).set(inputToRow(parsed.data)).where(eq(s.campaigns.id, cur.id));
     if (changed.length) await audit({ userId: me.id, action: "update", entity: "campaign", entityId: cur.id, detail: `แก้ ${changed.join(", ")}` });
     return c.json({ ok: true });
+  })
+
+  // เปลี่ยนสถานะตาม workflow (server/workflow.ts)
+  .post("/:id/transition", async (c) => {
+    const parsed = z
+      .object({ action: z.enum(WORKFLOW_ACTIONS), note: z.string().trim().max(1000).optional() })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: "invalid_body" }, 400);
+    const { action, note } = parsed.data;
+    const me = c.get("user");
+    const cur = await getCampaign(me, c.req.param("id"));
+    if (!cur) return c.json({ error: "not_found" }, 404);
+    if (!canDo(me, cur, action))
+      return c.json({ error: "not_allowed", message: `${ACTION_LABELS[action]}ไม่ได้ในสถานะนี้ หรือคุณไม่มีสิทธิ์` }, 409);
+    if (action === "reject" && !note) return c.json({ error: "note_required", message: "กรุณาระบุเหตุผลที่ปฏิเสธ" }, 400);
+
+    const db = getDb();
+    if (action === "submit") {
+      const [targets, creatives] = await Promise.all([
+        db.select({ id: s.campaignTargets.id }).from(s.campaignTargets).where(eq(s.campaignTargets.campaignId, cur.id)).limit(1),
+        db.select({ id: s.creatives.id }).from(s.creatives).where(and(eq(s.creatives.campaignId, cur.id), eq(s.creatives.active, true))).limit(1),
+      ]);
+      const missing = [!targets.length && "พื้นที่แสดง", !creatives.length && "สื่อที่เปิดใช้"].filter(Boolean);
+      if (missing.length) return c.json({ error: "incomplete", message: `ยังไม่มี${missing.join(" และ ")}` }, 400);
+    }
+
+    const to = nextStatus(action);
+    try {
+      await db.transaction(async (tx) => {
+        // กันกดซ้อนกัน: เปลี่ยนเฉพาะเมื่อสถานะยังเป็นค่าเดิม
+        const res = await tx
+          .update(s.campaigns)
+          .set({ status: to, ...(action === "approve" || action === "reject" ? { reviewNote: note ?? null } : {}) })
+          .where(and(eq(s.campaigns.id, cur.id), eq(s.campaigns.status, cur.status)))
+          .returning({ id: s.campaigns.id });
+        if (!res.length) throw new ConflictError();
+        // อนุมัติโฆษณา → เปิดรายการรอโครงการอนุมัติ (AD-110) ใหม่ทุกครั้ง เพราะเนื้อหาอาจเปลี่ยนตั้งแต่รอบก่อน
+        if (action === "approve" && cur.kind === "network_ad") {
+          await tx.delete(s.campaignProjectApprovals).where(eq(s.campaignProjectApprovals.campaignId, cur.id));
+          const projects = await tx
+            .selectDistinct({ code: s.campaignTargets.projectCode, require: s.projectSettings.requireAdApproval })
+            .from(s.campaignTargets)
+            .leftJoin(s.projectSettings, eq(s.projectSettings.projectCode, s.campaignTargets.projectCode))
+            .where(eq(s.campaignTargets.campaignId, cur.id));
+          // ไม่มีแถว settings = ค่าเริ่มต้น "ต้องอนุมัติ" (D-4)
+          const need = projects.filter((p) => p.require ?? DEFAULT_PROJECT_SETTINGS.requireAdApproval);
+          if (need.length) await tx.insert(s.campaignProjectApprovals).values(need.map((p) => ({ campaignId: cur.id, projectCode: p.code })));
+        }
+        const auditAction = action === "approve" ? "approve" : action === "reject" ? "reject" : "update";
+        await audit(
+          { userId: me.id, action: auditAction, entity: "campaign", entityId: cur.id, detail: `${cur.status} → ${to}${note ? ` · ${note}` : ""}` },
+          tx,
+        );
+      });
+    } catch (e) {
+      if (e instanceof ConflictError) return c.json({ error: "conflict", message: "สถานะเพิ่งถูกเปลี่ยนโดยผู้อื่น — โหลดหน้าใหม่" }, 409);
+      throw e;
+    }
+    return c.json({ ok: true, status: to });
   })
 
   // ลบได้เฉพาะร่าง (ยังไม่เคยขึ้นอุปกรณ์ จึงไม่มี play log อ้างถึง)

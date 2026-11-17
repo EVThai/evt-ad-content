@@ -5,11 +5,14 @@ import { EDITABLE_STATUSES, campaignFormOptions, canManage, getCampaign, rowToIn
 import { listCreatives } from "@/server/routes/admin-creatives";
 import { listMedia } from "@/server/routes/admin-media";
 import { listTargets, targetableProjects } from "@/server/routes/admin-targets";
+import { listCampaignApprovals } from "@/server/approvals";
+import { ACTION_LABELS, availableActions } from "@/server/workflow";
 import { requireSection } from "../../section";
 import { CampaignForm } from "../campaign-form";
 import { STATUS_LABELS, STATUS_STYLES } from "../labels";
 import { CreativesEditor } from "./creatives-editor";
 import { TargetsEditor } from "./targets-editor";
+import { WorkflowPanel } from "./workflow-panel";
 
 export default async function CampaignPage({ params }: { params: Promise<{ id: string }> }) {
   const { user } = await requireSection("/campaigns");
@@ -31,6 +34,13 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
           {canManage(user, c) ? "แก้ได้เฉพาะแคมเปญที่เป็นร่างหรือถูกปฏิเสธ" : "ดูได้อย่างเดียว"}
         </p>
       )}
+      <WorkflowPanel
+        campaignId={c.id}
+        actions={availableActions(user, c)}
+        labels={ACTION_LABELS}
+        reviewNote={c.reviewNote}
+        projectApprovals={await listCampaignApprovals(c.id)}
+      />
       <CampaignForm id={c.id} status={c.status} options={options} initial={rowToInput(c)} readOnly={!editable} />
       <TargetsEditor
         campaignId={c.id}

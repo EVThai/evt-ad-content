@@ -211,6 +211,8 @@ export const campaigns = pgTable(
     maxPlaysPerHour: integer("max_plays_per_hour"),
     /** เสียงตามสาย: เล่นเมื่อรถอยู่ในรัศมีนี้ของป้ายที่ target (เมตร) — null = ไม่ใช้ geofence */
     geofenceRadiusM: integer("geofence_radius_m"),
+    /** เหตุผลล่าสุดจากผู้อนุมัติฝั่ง EVT (เช่น ตอนปฏิเสธ) — ประวัติเต็มอยู่ใน audit_logs */
+    reviewNote: text("review_note"),
     createdBy: uuid("created_by").references(() => users.id),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
