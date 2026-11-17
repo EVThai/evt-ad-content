@@ -36,10 +36,15 @@ const go = (cookie: string, action: string, note?: string) => api(`/api/admin/ca
 const status = async () => (await db.select().from(s.campaigns).where(eq(s.campaigns.id, id)))[0].status;
 
 describe("ส่งขออนุมัติ", () => {
-  test("ยังไม่มีพื้นที่/สื่อ → ส่งไม่ได้", async () => {
+  test("ยังไม่มีพื้นที่/สื่อ → ส่งไม่ได้ · สื่อที่ถูกลบ → ส่งไม่ได้", async () => {
     const r = await go(C.sales, "submit");
     assert.equal(r.body.error, "incomplete");
     assert.match(r.body.message, /พื้นที่แสดง และ สื่อ/);
+    const [gone] = await db.insert(s.mediaAssets).values({ r2Key: "gone", kind: "video", mime: "video/mp4", originalName: "g", bytes: 1, sha256: "a".repeat(64), deletedAt: new Date() }).returning();
+    await api(`/api/admin/campaigns/${id}/targets`, "POST", C.sales, { projectCode: "KU" });
+    const [cr] = await db.insert(s.creatives).values({ campaignId: id, channel: "smart_sign", mediaId: gone.id }).returning();
+    assert.equal((await go(C.sales, "submit")).body.error, "media_unavailable");
+    await db.delete(s.creatives).where(eq(s.creatives.id, cr.id));
   });
 
   test("ผู้อนุมัติส่งแทนเจ้าของไม่ได้ · เจ้าของส่งได้ → รออนุมัติ · แก้ไม่ได้ระหว่างรอ", async () => {
@@ -66,14 +71,26 @@ describe("อนุมัติ / ปฏิเสธ", () => {
     assert.ok(logs.some((l: any) => l.action === "reject" && /ภาพไม่ชัด/.test(l.detail)));
   });
 
-  test("ส่งใหม่ → อนุมัติ: สร้างรายการรอโครงการเฉพาะโครงการที่ต้องอนุมัติ (CU) · manifest: KU เห็น, CU ยังไม่เห็น", async () => {
+  test("ส่งใหม่ → อนุมัติ: สร้างรายการรอทุกโครงการที่ลง · manifest: KU (ไม่ต้องอนุมัติ) เห็น, CU ยังไม่เห็น", async () => {
     assert.equal((await go(C.sales, "submit")).status, 200);
     assert.equal((await go(C.approver, "approve")).status, 200);
     assert.equal(await status(), "approved");
     const approvals = await db.select().from(s.campaignProjectApprovals).where(eq(s.campaignProjectApprovals.campaignId, id));
-    assert.deepEqual(approvals.map((a: any) => [a.projectCode, a.status]), [["CU", "pending"]]);
+    assert.deepEqual(approvals.map((a: any) => [a.projectCode, a.status]).sort(), [["CU", "pending"], ["KU", "pending"]]);
     assert.equal((await buildManifest(db, signKU)).manifest.items.length, 1);
     assert.equal((await buildManifest(db, signCU)).manifest.items.length, 0);
+  });
+
+  test("โครงการเปิด 'ต้องอนุมัติ' ทีหลัง → โฆษณาหยุดขึ้น แต่มีรายการให้กดอนุมัติ (ไม่ค้าง)", async () => {
+    await db.update(s.projectSettings).set({ requireAdApproval: true }).where(eq(s.projectSettings.projectCode, "KU"));
+    assert.equal((await buildManifest(db, signKU)).manifest.items.length, 0);
+    const { listApprovals } = await import("../src/server/routes/admin-approvals");
+    const rootUser = { id: "x", displayName: "r", email: "r", role: "super_admin" as const, projectCodes: null, mustChangePassword: false };
+    assert.ok((await listApprovals(rootUser)).some((a) => a.projectCode === "KU" && a.status === "pending"));
+    assert.equal((await api(`/api/admin/approvals/${id}/KU`, "POST", C.root, { decision: "approved" })).status, 200);
+    assert.equal((await buildManifest(db, signKU)).manifest.items.length, 1);
+    await db.update(s.projectSettings).set({ requireAdApproval: false }).where(eq(s.projectSettings.projectCode, "KU"));
+    assert.ok(!(await listApprovals(rootUser)).some((a) => a.projectCode === "KU"), "โครงการที่ปิดการอนุมัติไม่ขึ้นในกล่อง");
   });
 
   test("กดซ้ำ/สถานะไม่ตรง → not_allowed", async () => {

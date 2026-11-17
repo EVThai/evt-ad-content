@@ -175,7 +175,7 @@ export async function mediaInUse(db: Db, mediaId: string) {
     .select({ id: s.creatives.id })
     .from(s.creatives)
     .innerJoin(s.campaigns, eq(s.campaigns.id, s.creatives.campaignId))
-    .where(and(eq(s.creatives.mediaId, mediaId), inArray(s.campaigns.status, ["draft", "review", "approved", "paused"])))
+    .where(and(eq(s.creatives.mediaId, mediaId), inArray(s.campaigns.status, ["draft", "review", "approved", "paused", "rejected"])))
     .limit(1);
   return r.length > 0;
 }

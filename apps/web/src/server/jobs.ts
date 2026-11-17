@@ -68,7 +68,7 @@ export async function rollupPlays() {
     select (started_at at time zone 'Asia/Bangkok')::date, device_id, creative_id,
            count(*), count(*) filter (where completed), sum(played_ms)
     from play_logs
-    where started_at >= ((now() at time zone 'Asia/Bangkok')::date - 2) at time zone 'Asia/Bangkok'
+    where started_at >= ((now() at time zone 'Asia/Bangkok')::date - 2)::timestamp at time zone 'Asia/Bangkok'
     group by 1, 2, 3
     on conflict (day, device_id, creative_id) do update
       set plays = excluded.plays, completed_plays = excluded.completed_plays, total_ms = excluded.total_ms`);

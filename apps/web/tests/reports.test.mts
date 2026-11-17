@@ -65,6 +65,16 @@ test("project_admin เห็นเฉพาะอุปกรณ์ในโค
   assert.equal((await report(C.pa, `${range}&projectCode=KU`)).status, 404);
 });
 
+test("rollup ไม่ขึ้นกับ timezone ของ session: log ตอนเช้าของวัน D-2 (เวลาไทย) ยังถูกนับเมื่อ session เป็น UTC", async () => {
+  await db.execute((await import("drizzle-orm")).sql`set time zone 'UTC'`);
+  const d2 = bkk(new Date(Date.now() - 2 * 86400e3));
+  const morning = new Date(`${d2}T08:00:00+07:00`);
+  await send("cu1-key-000000000000000", [log("early", morning, true, 30000)]);
+  await rollupPlays();
+  const day = (await report(C.sales, `from=${d2}&to=${d2}&groupBy=day`)).body.rows;
+  assert.deepEqual(day.map((x: any) => [x.label, x.plays]), [[d2, 1]]);
+});
+
 test("ช่วงวันที่ผิด → 400", async () => {
   assert.equal((await report(C.sales, "from=2026-12-31&to=2026-01-01")).status, 400);
   assert.equal((await report(C.sales, "from=2024-01-01&to=2026-01-01")).status, 400);
@@ -79,5 +89,5 @@ test("CSV: UTF-8 BOM, หัวตารางภาษาไทย, กัน�
   assert.deepEqual([...bytes.slice(0, 3)], [0xef, 0xbb, 0xbf]);
   const [head, row] = new TextDecoder().decode(bytes).trim().split("\r\n");
   assert.match(head, /^แคมเปญ,รายละเอียด,จำนวนครั้งที่เล่น/);
-  assert.ok(row.startsWith("'=SUM(A1) ทดสอบ,system,4,3,95,2"), row);
+  assert.ok(row.startsWith("'=SUM(A1) ทดสอบ,system,5,4,125,2"), row); // รวม log ของ test timezone
 });

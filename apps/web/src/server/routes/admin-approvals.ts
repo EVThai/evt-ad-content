@@ -1,6 +1,6 @@
 // กล่องอนุมัติของโครงการ (AD-110) — project_admin ตัดสินโฆษณา (network_ad) ที่ EVT อนุมัติแล้วและลงโครงการตัวเอง
 // เปลี่ยนใจได้ตลอดที่แคมเปญยังเล่นอยู่ (approved/paused) · ปฏิเสธต้องมีเหตุผล · super_admin ทำแทนได้ทุกโครงการ
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { getDb, schema } from "@evt/ad-db";
@@ -34,9 +34,12 @@ export async function listApprovals(u: SessionUser): Promise<ApprovalItem[]> {
     .innerJoin(s.projectRefs, eq(s.projectRefs.projectCode, s.campaignProjectApprovals.projectCode))
     .leftJoin(s.advertisers, eq(s.advertisers.id, s.campaigns.advertiserId))
     .leftJoin(s.categories, eq(s.categories.code, s.campaigns.categoryCode))
+    .leftJoin(s.projectSettings, eq(s.projectSettings.projectCode, s.campaignProjectApprovals.projectCode))
     .where(
       and(
         inArray(s.campaigns.status, [...LIVE]),
+        // แสดงเฉพาะโครงการที่ตอนนี้ตั้ง "ต้องอนุมัติ" (ไม่มีแถว settings = ค่าเริ่มต้นเปิด D-4) — โครงการที่ปิดไว้ โฆษณาขึ้นเลยไม่ต้องกด
+        sql`coalesce(${s.projectSettings.requireAdApproval}, true)`,
         u.projectCodes === null ? undefined : inArray(s.campaignProjectApprovals.projectCode, u.projectCodes),
       ),
     )

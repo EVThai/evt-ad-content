@@ -84,6 +84,9 @@ test("ลบสื่อที่ใช้อยู่ในแคมเปญ�
   const [c] = await db.insert(s.campaigns).values({ name: "x", kind: "system", status: "approved", startsAt: new Date(Date.now() - 1000) }).returning();
   const [cr] = await db.insert(s.creatives).values({ campaignId: c.id, channel: "smart_sign", mediaId: ready.id }).returning();
   assert.equal((await api(`/api/admin/media/${ready.id}`, "DELETE", sales)).body.error, "in_use");
+  // แคมเปญถูกปฏิเสธยังแก้แล้วส่งใหม่ได้ → สื่อยังถือว่าใช้อยู่
+  await db.update(s.campaigns).set({ status: "rejected" }).where(eq(s.campaigns.id, c.id));
+  assert.equal((await api(`/api/admin/media/${ready.id}`, "DELETE", sales)).body.error, "in_use");
   await db.update(s.campaigns).set({ status: "ended" }).where(eq(s.campaigns.id, c.id));
   assert.equal((await api(`/api/admin/media/${ready.id}`, "DELETE", sales)).status, 200);
   assert.equal((await api(`/api/admin/media/${ready.id}/preview`, "GET", sales)).status, 404);

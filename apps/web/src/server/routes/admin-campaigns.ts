@@ -16,7 +16,6 @@ import {
   rowToInput,
   type CampaignInput,
 } from "../campaigns";
-import { DEFAULT_PROJECT_SETTINGS } from "../projects";
 import { ACTION_LABELS, WORKFLOW_ACTIONS, canDo, nextStatus } from "../workflow";
 
 const s = schema;
@@ -113,10 +112,17 @@ export const adminCampaignRoutes = new Hono<AdminEnv>()
     if (action === "submit") {
       const [targets, creatives] = await Promise.all([
         db.select({ id: s.campaignTargets.id }).from(s.campaignTargets).where(eq(s.campaignTargets.campaignId, cur.id)).limit(1),
-        db.select({ id: s.creatives.id }).from(s.creatives).where(and(eq(s.creatives.campaignId, cur.id), eq(s.creatives.active, true))).limit(1),
+        db
+          .select({ id: s.creatives.id, mediaId: s.creatives.mediaId, deletedAt: s.mediaAssets.deletedAt, sha256: s.mediaAssets.sha256 })
+          .from(s.creatives)
+          .leftJoin(s.mediaAssets, eq(s.mediaAssets.id, s.creatives.mediaId))
+          .where(and(eq(s.creatives.campaignId, cur.id), eq(s.creatives.active, true))),
       ]);
       const missing = [!targets.length && "พื้นที่แสดง", !creatives.length && "สื่อที่เปิดใช้"].filter(Boolean);
       if (missing.length) return c.json({ error: "incomplete", message: `ยังไม่มี${missing.join(" และ ")}` }, 400);
+      // สื่อที่ถูกลบ/ยังไม่พร้อมจะไม่ออก manifest — ให้แก้ก่อนส่ง แทนที่จะอนุมัติแล้วเงียบหายไป
+      if (creatives.some((cr) => cr.mediaId && (cr.deletedAt || !cr.sha256)))
+        return c.json({ error: "media_unavailable", message: "มีสื่อในแคมเปญที่ถูกลบหรือยังอัปโหลดไม่เสร็จ — เอาออกหรือเปลี่ยนก่อนส่ง" }, 400);
     }
 
     const to = nextStatus(action);
@@ -130,16 +136,15 @@ export const adminCampaignRoutes = new Hono<AdminEnv>()
           .returning({ id: s.campaigns.id });
         if (!res.length) throw new ConflictError();
         // อนุมัติโฆษณา → เปิดรายการรอโครงการอนุมัติ (AD-110) ใหม่ทุกครั้ง เพราะเนื้อหาอาจเปลี่ยนตั้งแต่รอบก่อน
+        // สร้างให้ทุกโครงการที่ลง ไม่ใช่เฉพาะที่ตอนนี้ต้องอนุมัติ — ถ้าโครงการเปิด "ต้องอนุมัติ" ทีหลัง จะได้มีรายการให้กด
+        // (manifest/กล่องอนุมัติดูค่าตั้งค่าปัจจุบันของโครงการเอง)
         if (action === "approve" && cur.kind === "network_ad") {
           await tx.delete(s.campaignProjectApprovals).where(eq(s.campaignProjectApprovals.campaignId, cur.id));
           const projects = await tx
-            .selectDistinct({ code: s.campaignTargets.projectCode, require: s.projectSettings.requireAdApproval })
+            .selectDistinct({ code: s.campaignTargets.projectCode })
             .from(s.campaignTargets)
-            .leftJoin(s.projectSettings, eq(s.projectSettings.projectCode, s.campaignTargets.projectCode))
             .where(eq(s.campaignTargets.campaignId, cur.id));
-          // ไม่มีแถว settings = ค่าเริ่มต้น "ต้องอนุมัติ" (D-4)
-          const need = projects.filter((p) => p.require ?? DEFAULT_PROJECT_SETTINGS.requireAdApproval);
-          if (need.length) await tx.insert(s.campaignProjectApprovals).values(need.map((p) => ({ campaignId: cur.id, projectCode: p.code })));
+          if (projects.length) await tx.insert(s.campaignProjectApprovals).values(projects.map((p) => ({ campaignId: cur.id, projectCode: p.code })));
         }
         const auditAction = action === "approve" ? "approve" : action === "reject" ? "reject" : "update";
         await audit(
