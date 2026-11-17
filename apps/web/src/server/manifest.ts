@@ -9,8 +9,26 @@ import type { DeviceRow } from "./device-auth";
 
 const s = schema;
 
+/** ประกาศฉุกเฉินซ้ำทุกกี่นาทีจนหมดอายุ */
+export const EMERGENCY_REPEAT_MIN = 5;
+
 export async function buildManifest(db: Db, device: DeviceRow, now = new Date()) {
   const project = device.projectCode;
+  const emergencies = (
+    await db
+      .select()
+      .from(s.emergencyBroadcasts)
+      .where(and(eq(s.emergencyBroadcasts.projectCode, project), isNull(s.emergencyBroadcasts.cancelledAt), gt(s.emergencyBroadcasts.expiresAt, now)))
+      .orderBy(s.emergencyBroadcasts.createdAt)
+  ).map((e) => ({
+    id: e.id,
+    message: e.message,
+    lang: "th" as const,
+    createdAt: e.createdAt.toISOString(),
+    expiresAt: e.expiresAt.toISOString(),
+    repeatEveryMin: EMERGENCY_REPEAT_MIN,
+  }));
+  const finalize = (items: ManifestItem[]) => finalizeManifest(device, items, emergencies, now);
 
   // 1) แคมเปญที่อยู่ในช่วงเวลาและอนุมัติแล้ว + มี target ในโครงการของอุปกรณ์
   const rows = await db
@@ -82,7 +100,7 @@ export async function buildManifest(db: Db, device: DeviceRow, now = new Date())
     else p.wholeArea = true;
     picked.set(c.id, p);
   }
-  if (picked.size === 0) return finalize(device, [], now);
+  if (picked.size === 0) return finalize([]);
 
   // 4) creative ตามช่องทางของอุปกรณ์ + สื่อที่อัปโหลดเสร็จแล้ว
   const creativeRows = await db
@@ -135,18 +153,19 @@ export async function buildManifest(db: Db, device: DeviceRow, now = new Date())
     });
   }
   items.sort((a, b) => a.priority - b.priority || a.creativeId.localeCompare(b.creativeId));
-  return finalize(device, items, now);
+  return finalize(items);
 }
 
-function finalize(device: DeviceRow, items: ManifestItem[], now: Date) {
+function finalizeManifest(device: DeviceRow, items: ManifestItem[], emergencies: DeviceManifest["emergencies"], now: Date) {
   const manifest: DeviceManifest = {
     schemaVersion: 1,
     generatedAt: now.toISOString(),
     device: { id: device.id, type: device.type, projectCode: device.projectCode },
     items,
+    emergencies,
   };
-  // ETag ไม่รวม generatedAt — เปลี่ยนเฉพาะเมื่อเนื้อหาเปลี่ยน
-  const etag = `"${sha256Hex(JSON.stringify({ d: manifest.device, items })).slice(0, 32)}"`;
+  // ETag ไม่รวม generatedAt — เปลี่ยนเฉพาะเมื่อเนื้อหาเปลี่ยน · ใส่ emergencies เฉพาะเมื่อมี (ETag เดิมไม่เปลี่ยนตอนไม่มีประกาศ)
+  const etag = `"${sha256Hex(JSON.stringify({ d: manifest.device, items, ...(emergencies.length ? { e: emergencies } : {}) })).slice(0, 32)}"`;
   return { manifest, etag };
 }
 

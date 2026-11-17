@@ -57,6 +57,23 @@ export const deviceManifestSchema = z.object({
     projectCode: z.string(),
   }),
   items: z.array(manifestItemSchema),
+  /**
+   * ประกาศฉุกเฉินที่ยังไม่หมดอายุ (AD-207) — สำคัญกว่าทุกอย่าง (PLAY_PRIORITY.emergency)
+   * เสียงตามสาย: อ่านด้วย TTS ทันทีครั้งแรกที่เห็น id ใหม่ แล้วซ้ำตาม repeatEveryMin จนหมดอายุ · จอ: แสดงแถบข้อความจนหมดอายุ
+   * ช่องนี้เพิ่มทีหลัง — แอปรุ่นเก่าที่ไม่รู้จักให้ข้ามได้
+   */
+  emergencies: z
+    .array(
+      z.object({
+        id: z.uuid(),
+        message: z.string(),
+        lang: z.literal("th"),
+        createdAt: z.iso.datetime({ offset: true }),
+        expiresAt: z.iso.datetime({ offset: true }),
+        repeatEveryMin: z.number().int().positive(),
+      }),
+    )
+    .default([]),
 });
 
 export type ManifestMedia = z.infer<typeof manifestMediaSchema>;

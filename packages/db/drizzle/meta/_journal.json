@@ -29,6 +29,13 @@
       "when": 1794898578565,
       "tag": "0003_media_purged_at",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1794899027738,
+      "tag": "0004_emergency_broadcasts",
+      "breakpoints": true
     }
   ]
 }

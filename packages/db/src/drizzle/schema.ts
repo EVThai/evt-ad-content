@@ -327,6 +327,24 @@ export const devices = pgTable(
   (t) => [index("devices_project_idx").on(t.projectCode)],
 );
 
+// ─── ประกาศฉุกเฉิน (AD-207) ───────────────────────────────────────────────
+/** ข้อความด่วนที่อุปกรณ์ในโครงการต้องเล่น/แสดงทันที — ส่งใน manifest (priority 1) + FCM ปลุกให้ sync */
+export const emergencyBroadcasts = pgTable(
+  "emergency_broadcasts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectCode: text("project_code")
+      .notNull()
+      .references(() => projectRefs.projectCode),
+    message: text("message").notNull(),
+    expiresAt: ts("expires_at").notNull(),
+    cancelledAt: ts("cancelled_at"),
+    createdBy: uuid("created_by").references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [index("emergency_broadcasts_project_idx").on(t.projectCode, t.expiresAt)],
+);
+
 // ─── Proof-of-play ────────────────────────────────────────────────────────
 /**
  * log ดิบ — งาน cron สรุปเป็น play_daily แล้วลบแถวที่เก่ากว่าระยะเก็บ

@@ -52,7 +52,7 @@
 | AD-204 | แอป: ตัวจัดคิวเล่น (priority, ช่วงเวลา, รอบต่อชั่วโมง, สัดส่วน PR) + Media3 ExoPlayer | L | AD-203 | รอเริ่ม | |
 | AD-205 | แอป: audio focus — TTS ประกาศสถานีตัด/หยุดโฆษณาแล้วเล่นต่อ | M | AD-204 | รอเริ่ม | เกณฑ์ M2 |
 | AD-206 | แอป: บันทึก play log ลง Room + ส่งเป็นชุด (สูงสุด 500/ชุด) | M | AD-204 | รอเริ่ม | |
-| AD-207 | ประกาศฉุกเฉิน: หน้าส่งในหลังบ้าน + FCM จาก API + แอปรับแล้วเล่นทันที | M | AD-201 | รอเริ่ม | `PUT /device/fcm-token` มีแล้ว |
+| AD-207 | ประกาศฉุกเฉิน: หน้าส่งในหลังบ้าน + FCM จาก API + แอปรับแล้วเล่นทันที | M | AD-201 | พัก | 2026-11-17 **ฝั่งหลังบ้านเสร็จ**: หน้า `/emergency` + `/api/admin/emergency` · ตาราง `emergency_broadcasts` (migration `0004`) · manifest มี `emergencies[]` (เพิ่มแบบไม่ทำลายของเดิม, ETag เดิมไม่เปลี่ยนถ้าไม่มีประกาศ) · FCM HTTP v1 ส่งแค่ `{type:"sync",reason,id}` ไม่มีข้อความ · ต้องตั้ง `FCM_SERVICE_ACCOUNT_JSON` · `tests/emergency.test.mts`, `tests/fcm.test.mts` · **เหลือฝั่งแอป** (รับ push → sync → TTS) ใน evt-station-announcer |
 | AD-208 | ทดสอบภาคสนาม 1 คัน 1 วันเต็ม | S | AD-205, AD-206 | รอเริ่ม | = M2 |
 | AD-301 | Player จอป้าย (Android kiosk หรือ PWA) | L | D-2, AD-204 | รอเริ่ม | D-2: Android box → ใช้ module player ร่วมกับ AD-204 |
 

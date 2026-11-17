@@ -1,0 +1,23 @@
+import { listProjects } from "@/server/projects";
+import { EMERGENCY_DURATIONS, listEmergencies } from "@/server/routes/admin-emergency";
+import { requireSection } from "../section";
+import { EmergencyConsole } from "./emergency-console";
+
+export default async function EmergencyPage() {
+  const { user, item } = await requireSection("/emergency");
+  const [emergencies, projects] = await Promise.all([listEmergencies(user), listProjects(user)]);
+  return (
+    <div>
+      <h1 className="text-2xl font-semibold">{item.label}</h1>
+      <p className="mt-1 text-slate-600">{item.desc}</p>
+      <p className="mt-1 text-sm text-slate-500">
+        เสียงตามสายอ่านออกเสียงทันทีและซ้ำทุก 5 นาที · จอแสดงแถบข้อความ · จนกว่าจะหมดเวลาหรือยกเลิก · ใช้เฉพาะเหตุจำเป็น
+      </p>
+      <EmergencyConsole
+        emergencies={emergencies}
+        projects={projects.filter((p) => p.active).map((p) => ({ code: p.code, name: p.name }))}
+        durations={[...EMERGENCY_DURATIONS]}
+      />
+    </div>
+  );
+}
