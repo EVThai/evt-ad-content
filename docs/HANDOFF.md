@@ -18,6 +18,7 @@ cd C:\workspaces\evt-ad-content
 pnpm install
 copy apps\web\.env.example apps\web\.env.local   # แก้ค่าให้ครบ (ห้าม commit)
 pnpm db:migrate                                   # ใช้ MIGRATION_DATABASE_URL (Session pooler 5432)
+pnpm --filter @evt/ad-db seed:dev               # บัญชี local: admin / user รหัส P@ssw0rd (ปฏิเสธถ้าเป็น production/Supabase)
 pnpm dev                                          # http://localhost:3010 · API ที่ /api/health
 pnpm check-types
 pnpm test                                         # test ทั้งหมดด้วย PGlite (apps/web/tests/*.test.mts)
@@ -161,3 +162,4 @@ Test (`apps/web/tests/`, รันด้วย PGlite + migration จริง �
 | 2026-11-17 | Claude (กับ Ahanthrik) | push 31 commit → CI บน GitHub ผ่าน · แยก branch `dev` · แอป Android ใช้รีโป `StationAnnouncer` (ไม่ใช่ evt-station-announcer) | งานแอปเฟส 2 เริ่มที่ AD-201 ใน StationAnnouncer |
 | 2026-11-17 | Claude (กับ Ahanthrik) | AD-116 theme ตาม evt-office · AD-006 sync ปรับให้ตรงสเปก StationAnnouncer (ป้ายไม่มีพิกัดไม่ล้มทั้งรอบ) · AD-117 login ด้วยบัญชี EVT Staff Portal (migration `0005`) + branch `feat/ad-content-login` ใน evt-office (ยังไม่ push) · `pnpm test` 127 ข้อ | evt-office: review/merge/deploy branch, รัน seed (เมนู EVT Ad Content), ให้สิทธิ์กลุ่ม, ตั้ง AD_CONTENT_URL · ระบบนี้: ตั้ง EVT_OFFICE_API_URL บน Vercel · ขอ Station API key แยก |
 | 2026-11-17 | Claude (กับ Ahanthrik) | AD-117 ปิดแล้ว: ฝั่ง evt-office merge เข้า main (PR #3) · สร้างเมนู /ad-content ใน Supabase · ทดสอบ login จริงด้วยบัญชี portal ผ่าน (`next dev` ต่อ evt-office-api.vercel.app) | ตอน deploy: ตั้ง `EVT_OFFICE_API_URL` + `AD_CONTENT_URL` · `api.evthai.com` ยังไม่มี DNS |
+| 2026-11-17 | Claude (กับ Ahanthrik) | บัญชี local ตามที่ผู้ใช้กำหนด: `admin` (super_admin) / `user` (sales) รหัส `P@ssw0rd` — `seed:dev` · โหมดบัญชีระบบเอง login ด้วยชื่อผู้ใช้หรืออีเมลได้ | — |

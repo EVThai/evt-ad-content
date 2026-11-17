@@ -3,7 +3,7 @@
 // - ไม่ตั้ง: อีเมล + รหัสผ่านของระบบเอง (bcrypt) — dev/test
 // login ผิดเกิน LOGIN_MAX_FAILS ครั้งใน LOGIN_WINDOW_MS ต่อบัญชี → 429 (นับจาก audit_logs · เก็บ sha256 ไม่เก็บชื่อที่พิมพ์ผิด)
 import bcrypt from "bcryptjs";
-import { eq, sql } from "drizzle-orm";
+import { eq, or, sql } from "drizzle-orm";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
@@ -28,10 +28,15 @@ import { PASSWORD_MAX, hashPassword, passwordProblem } from "../password";
 const LOGIN_MAX_FAILS = 5;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 
-const localLoginSchema = z.object({
-  email: z.string().trim().toLowerCase().min(3).max(200),
-  password: z.string().min(1).max(200),
-});
+// บัญชีของระบบเอง: ชื่อผู้ใช้ (ช่อง evt_username เช่นบัญชี dev admin / user) หรืออีเมล · รับ email ด้วยเพื่อให้ client เดิมใช้ได้
+const localLoginSchema = z
+  .object({
+    username: z.string().trim().toLowerCase().min(1).max(200).optional(),
+    email: z.string().trim().toLowerCase().min(1).max(200).optional(),
+    password: z.string().min(1).max(200),
+  })
+  .transform((v) => ({ login: v.username ?? v.email ?? "", password: v.password }))
+  .refine((v) => v.login.length > 0);
 
 const evtLoginSchema = z.object({
   username: z.string().trim().toLowerCase().min(1).max(100),
@@ -106,15 +111,15 @@ async function evtVerify(tx: Tx, username: string, password: string, otp?: strin
 }
 
 /** บัญชีของระบบเอง (dev/test) */
-async function localVerify(tx: Tx, email: string, password: string): Promise<Verdict> {
+async function localVerify(tx: Tx, login: string, password: string): Promise<Verdict> {
   const [user] = await tx
     .select({ id: schema.users.id, passwordHash: schema.users.passwordHash, active: schema.users.active, mustChangePassword: schema.users.mustChangePassword })
     .from(schema.users)
-    .where(eq(schema.users.email, email))
+    .where(or(eq(schema.users.evtUsername, login), eq(schema.users.email, login)))
     .limit(1);
   const ok = await bcrypt.compare(password, user?.passwordHash ?? DUMMY_HASH);
   if (!user || !user.passwordHash || !ok || !user.active)
-    return { ok: false, userId: user?.id ?? null, why: !user ? "ไม่พบอีเมล" : !ok || !user.passwordHash ? "รหัสผ่านผิด" : "บัญชีถูกปิด" };
+    return { ok: false, userId: user?.id ?? null, why: !user ? "ไม่พบบัญชี" : !ok || !user.passwordHash ? "รหัสผ่านผิด" : "บัญชีถูกปิด" };
   return { ok: true, userId: user.id, mustChangePassword: user.mustChangePassword };
 }
 
@@ -132,8 +137,8 @@ export const authRoutes = new Hono<AdminEnv>()
     }
     const parsed = localLoginSchema.safeParse(body);
     if (!parsed.success) return c.json({ error: "invalid_body" }, 400);
-    const { email, password } = parsed.data;
-    return throttledLogin(c, sha256Hex(email), (tx) => localVerify(tx, email, password));
+    const { login, password } = parsed.data;
+    return throttledLogin(c, sha256Hex(login), (tx) => localVerify(tx, login, password));
   })
 
   // เปลี่ยนรหัสของตัวเอง — ออกจากระบบเครื่องอื่นทั้งหมด (เก็บ session ปัจจุบันไว้)

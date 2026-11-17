@@ -9,7 +9,7 @@ const ERRORS: Record<string, string> = {
   too_many_attempts: "ใส่รหัสผ่านผิดหลายครั้ง กรุณารอ 15 นาทีแล้วลองใหม่",
 };
 
-/** evtMode = บัญชี EVT Staff Portal (username + รหัสผ่าน + OTP ถ้าเปิด 2FA) · ไม่ใช่ = บัญชีของระบบเอง (อีเมล) */
+/** evtMode = บัญชี EVT Staff Portal (username + รหัสผ่าน + OTP ถ้าเปิด 2FA) · ไม่ใช่ = บัญชีของระบบเอง (ชื่อผู้ใช้หรืออีเมล) */
 export function LoginForm({ next, evtMode }: { next: string; evtMode: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -22,7 +22,7 @@ export function LoginForm({ next, evtMode }: { next: string; evtMode: boolean })
     setError(null);
     const payload = evtMode
       ? { username: form.get("ident"), password: form.get("password"), otp: otpRequired ? form.get("otp") : undefined }
-      : { email: form.get("ident"), password: form.get("password") };
+      : { username: form.get("ident"), password: form.get("password") };
     try {
       const res = await fetch("/api/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
       if (res.ok) {
@@ -48,8 +48,8 @@ export function LoginForm({ next, evtMode }: { next: string; evtMode: boolean })
         </p>
       )}
       <label className="block">
-        <span className="text-sm font-medium">{evtMode ? "ชื่อผู้ใช้" : "อีเมล"}</span>
-        <input name="ident" type={evtMode ? "text" : "email"} autoComplete="username" required className={`mt-1 ${authInput}`} />
+        <span className="text-sm font-medium">{evtMode ? "ชื่อผู้ใช้" : "ชื่อผู้ใช้หรืออีเมล"}</span>
+        <input name="ident" type="text" autoComplete="username" required className={`mt-1 ${authInput}`} />
       </label>
       <label className="block">
         <span className="text-sm font-medium">รหัสผ่าน</span>
