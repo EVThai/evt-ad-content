@@ -9,8 +9,7 @@ const ALL: readonly UserRole[] = ["super_admin", "sales", "project_admin", "ad_a
 export const NAV: readonly NavItem[] = [
   { href: "/campaigns", icon: "campaigns", label: "แคมเปญ", desc: "สร้างและตั้งเวลาโฆษณา / ประชาสัมพันธ์ของโครงการ", roles: ALL, task: "AD-106" },
   { href: "/approvals", icon: "approvals", label: "อนุมัติโฆษณา", desc: "โฆษณาที่รอโครงการอนุมัติ", roles: ["super_admin", "project_admin"], task: "AD-110" },
-  { href: "/media", icon: "media", label: "คลังสื่อ", desc: "อัปโหลดวิดีโอและภาพ (เก็บใน Cloudflare R2)", roles: ["super_admin", "sales", "project_admin"], task: "AD-103" },
-  { href: "/advertisers", icon: "advertisers", label: "ผู้ลงโฆษณา", desc: "ชื่อองค์กรผู้ลงโฆษณา", roles: ["super_admin", "sales"], task: "AD-105" },
+  { href: "/advertisers", icon: "advertisers", label: "ผู้ลงโฆษณา / สื่อ", desc: "ผู้ลงโฆษณาและคลังสื่อของแต่ละราย (วิดีโอ ภาพ)", roles: ["super_admin", "sales", "project_admin"], task: "AD-105" },
   { href: "/projects", icon: "projects", label: "โครงการ", desc: "หมวดที่ห้ามแสดง · การอนุมัติโฆษณา · สัดส่วนคอนเทนต์โครงการ", roles: ["super_admin", "project_admin"], task: "AD-102" },
   { href: "/devices", icon: "devices", label: "อุปกรณ์", desc: "จอในรถและจอป้าย — ลงทะเบียน ออก key สถานะ", roles: ["super_admin", "project_admin"], task: "AD-111" },
   { href: "/emergency", icon: "emergency", label: "ประกาศฉุกเฉิน", desc: "ส่งข้อความด่วนให้ทุกอุปกรณ์ในโครงการเล่น/แสดงทันที", roles: ["super_admin", "project_admin"], task: "AD-207" },

@@ -1,6 +1,6 @@
 // แคมเปญ: กติกาข้อมูล + สิทธิ์ (ใครเห็น/แก้แคมเปญไหน) — ใช้ทั้ง API และหน้า /campaigns
 // ช่วงวันที่เก็บเป็น timestamptz · หน้าเว็บเลือกเป็น "วัน" ตามเวลาไทย: เริ่ม 00:00 ของวันแรก ถึง 00:00 ของวันถัดจากวันสุดท้าย
-import { and, desc, eq, inArray, or } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema, type Db } from "@evt/ad-db";
 import { CAMPAIGN_KINDS, type CampaignKind, type CampaignStatus } from "@evt/ad-shared";
@@ -46,7 +46,7 @@ export const campaignInputSchema = z
     if (v.kind !== "project_pr" && v.ownerProjectCode) issue("ownerProjectCode", "ระบุโครงการเจ้าของได้เฉพาะคอนเทนต์โครงการ");
     if (v.kind === "network_ad" && !v.advertiserId) issue("advertiserId", "โฆษณาต้องระบุผู้ลงโฆษณา");
     if (v.kind === "network_ad" && !v.categoryCode) issue("categoryCode", "โฆษณาต้องระบุหมวด (ใช้กับหมวดที่โครงการห้าม)");
-    if (v.kind !== "network_ad" && v.advertiserId) issue("advertiserId", "ระบุผู้ลงโฆษณาได้เฉพาะโฆษณา");
+    // คอนเทนต์โครงการ/ประกาศระบบ: ระบบกำหนดผู้ลงโฆษณาให้เอง (ของโครงการ / EVT) — ค่าที่ส่งมาจะถูกแทนที่ (AD-124)
     if (v.endDate && v.endDate < v.startDate) issue("endDate", "วันสิ้นสุดต้องไม่ก่อนวันเริ่ม");
     if ((v.dailyStart === null) !== (v.dailyEnd === null)) issue("dailyEnd", "ต้องระบุเวลาเริ่มและเวลาสิ้นสุดคู่กัน");
     if (v.dailyStart && v.dailyEnd && v.dailyEnd <= v.dailyStart) issue("dailyEnd", "เวลาสิ้นสุดต้องหลังเวลาเริ่ม (ไม่ข้ามเที่ยงคืน)");
@@ -165,7 +165,11 @@ export async function campaignFormOptions(u: SessionUser, db: Db = getDb()) {
       .select({ code: s.projectRefs.projectCode, name: s.projectRefs.name })
       .from(s.projectRefs)
       .where(and(eq(s.projectRefs.active, true), u.projectCodes === null ? undefined : inArray(s.projectRefs.projectCode, u.projectCodes.length ? u.projectCodes : [""]))),
-    db.select({ id: s.advertisers.id, name: s.advertisers.name }).from(s.advertisers).where(eq(s.advertisers.active, true)),
+    // ตัวเลือกผู้ลงโฆษณาของแคมเปญโฆษณา = ผู้ลงโฆษณาทั่วไปเท่านั้น (ไม่รวมของโครงการ/EVT)
+    db
+      .select({ id: s.advertisers.id, name: s.advertisers.name })
+      .from(s.advertisers)
+      .where(and(eq(s.advertisers.active, true), isNull(s.advertisers.projectCode), eq(s.advertisers.isEvt, false))),
     db.select({ code: s.categories.code, name: s.categories.nameTh }).from(s.categories),
   ]);
   return { kinds: KINDS_BY_ROLE[u.role], projects, advertisers, categories };

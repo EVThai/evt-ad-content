@@ -1,6 +1,7 @@
 // งานเบื้องหลัง — เรียกผ่าน /api/cron/<job> (Vercel Cron หรือ pg_cron + pg_net)
 import { and, eq, inArray, isNull, lt, notInArray, or, sql } from "drizzle-orm";
 import { getDb, schema as s } from "@evt/ad-db";
+import { ensureProjectAdvertiser } from "./advertisers";
 import { mediaInUse } from "./manifest";
 import { storage } from "./r2";
 import { stationApi } from "./station-api";
@@ -22,6 +23,8 @@ export async function syncRefs() {
         .insert(s.projectRefs)
         .values({ projectCode: p.project_code, name: p.project_name, active: true, syncedAt: now })
         .onConflictDoUpdate({ target: s.projectRefs.projectCode, set: { name: p.project_name, active: true, syncedAt: now } });
+      // ผู้ลงโฆษณาของโครงการ (เจ้าของสื่อ/คอนเทนต์โครงการ — AD-124)
+      await ensureProjectAdvertiser(tx, p.project_code, p.project_name);
     }
     if (codes.length) await tx.update(s.projectRefs).set({ active: false }).where(notInArray(s.projectRefs.projectCode, codes));
 

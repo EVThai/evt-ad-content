@@ -79,7 +79,8 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
   return data;
 }
 
-export function MediaManager({ media, limits }: { media: MediaListItem[]; limits: Limits }) {
+/** คลังสื่อของผู้ลงโฆษณาหนึ่งราย (AD-124) — อัปโหลดเข้าเจ้าของรายนี้ */
+export function MediaManager({ advertiserId, media, limits }: { advertiserId: string; media: MediaListItem[]; limits: Limits }) {
   const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -105,6 +106,7 @@ export function MediaManager({ media, limits }: { media: MediaListItem[]; limits
       const sha256 = await sha256Hex(file);
       setStatus("กำลังขอสิทธิ์อัปโหลด…");
       const up = await postJson<{ mediaId: string; uploadUrl: string; headers: Record<string, string> }>("/api/admin/media/upload-url", {
+        advertiserId,
         kind,
         mime: file.type,
         bytes: file.size,

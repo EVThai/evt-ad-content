@@ -190,6 +190,15 @@ export const projectSettings = pgTable("project_settings", {
 export const advertisers = pgTable("advertisers", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
+  /**
+   * ผู้ลงโฆษณาที่แทนโครงการ (AD-124) — เจ้าของสื่อ/แคมเปญคอนเทนต์โครงการ · null = ผู้ลงโฆษณาทั่วไป
+   * สร้างอัตโนมัติเมื่อ sync โครงการ · ผู้ดูแลโครงการเห็นเฉพาะของโครงการตัวเอง
+   */
+  projectCode: text("project_code")
+    .unique()
+    .references(() => projectRefs.projectCode),
+  /** ผู้ลงโฆษณาของ EVT เอง (ประกาศระบบ) — มีได้แถวเดียว */
+  isEvt: boolean("is_evt").notNull().default(false),
   active: boolean("active").notNull().default(true),
   createdAt: createdAt(),
 });
@@ -266,6 +275,8 @@ export const campaignProjectApprovals = pgTable(
 // ─── สื่อ (ไฟล์อยู่ใน R2) / creative ──────────────────────────────────────
 export const mediaAssets = pgTable("media_assets", {
   id: uuid("id").primaryKey().defaultRandom(),
+  /** สื่ออยู่ภายใต้ผู้ลงโฆษณา (AD-124) — null = สื่อเก่าก่อนมีกติกานี้ */
+  advertiserId: uuid("advertiser_id").references(() => advertisers.id),
   r2Key: text("r2_key").notNull().unique(),
   kind: mediaKind("kind").notNull(),
   mime: text("mime").notNull(),

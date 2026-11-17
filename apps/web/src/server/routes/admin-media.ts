@@ -1,10 +1,11 @@
 // อัปโหลดสื่อ: (1) ขอ URL → (2) browser PUT ไฟล์ตรงเข้า R2 → (3) แจ้งว่าเสร็จพร้อม sha256 ที่ browser คำนวณ
 import { randomUUID } from "crypto";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { getDb, schema } from "@evt/ad-db";
 import { MEDIA_LIMITS, MEDIA_SPEC, mediaSpecProblems, type UploadKind } from "@evt/ad-shared";
+import { advertiserScope, getAdvertiser } from "../advertisers";
 import { audit } from "../audit";
 import { requireAdmin, type AdminEnv, type SessionUser } from "../auth";
 import { mediaInUse } from "../manifest";
@@ -19,6 +20,8 @@ const requestSchema = z.object({
   mime: z.string(),
   bytes: z.number().int().positive(),
   originalName: z.string().min(1).max(200),
+  /** เจ้าของสื่อ (AD-124) */
+  advertiserId: z.uuid(),
   durationMs: z.number().int().nonnegative().nullable().optional(),
   width: z.number().int().positive().nullable().optional(),
   height: z.number().int().positive().nullable().optional(),
@@ -36,11 +39,15 @@ const EXT: Record<string, string> = {
 
 const s = schema;
 
-/** project_admin เห็น/ลบได้เฉพาะสื่อที่ตัวเองอัปโหลด (สื่อยังไม่ผูกโครงการ) · role อื่นเห็นทั้งหมด */
-const ownScope = (u: SessionUser) => (u.role === "project_admin" ? eq(s.mediaAssets.uploadedBy, u.id) : undefined);
+/** สื่ออยู่ภายใต้ผู้ลงโฆษณา (AD-124) — project_admin เห็นเฉพาะสื่อของผู้ลงโฆษณาของโครงการตัวเอง · role อื่นเห็นทั้งหมด */
+const ownScope = (u: SessionUser) => {
+  const scope = advertiserScope(u);
+  return scope ? inArray(s.mediaAssets.advertiserId, getDb().select({ id: s.advertisers.id }).from(s.advertisers).where(scope)) : undefined;
+};
 
 export type MediaListItem = {
   id: string;
+  advertiserId: string | null;
   kind: string;
   mime: string;
   originalName: string;
@@ -52,15 +59,17 @@ export type MediaListItem = {
   createdAt: string;
 };
 
-export async function listMedia(u: SessionUser): Promise<MediaListItem[]> {
+/** สื่อที่ผู้ใช้เห็น · ระบุ advertiserId = เฉพาะสื่อของผู้ลงโฆษณารายนั้น */
+export async function listMedia(u: SessionUser, advertiserId?: string): Promise<MediaListItem[]> {
   const rows = await getDb()
     .select()
     .from(s.mediaAssets)
-    .where(and(isNull(s.mediaAssets.deletedAt), ownScope(u)))
+    .where(and(isNull(s.mediaAssets.deletedAt), ownScope(u), advertiserId ? eq(s.mediaAssets.advertiserId, advertiserId) : undefined))
     .orderBy(desc(s.mediaAssets.createdAt))
     .limit(500);
   return rows.map((m) => ({
     id: m.id,
+    advertiserId: m.advertiserId,
     kind: m.kind,
     mime: m.mime,
     originalName: m.originalName,
@@ -86,7 +95,11 @@ async function findOwn(u: SessionUser, id: string) {
 export const adminMediaRoutes = new Hono<AdminEnv>()
   .use(requireAdmin(["super_admin", "sales", "project_admin"]))
 
-  .get("/", async (c) => c.json({ media: await listMedia(c.get("user")), limits: MEDIA_LIMITS }))
+  .get("/", async (c) => {
+    const adv = c.req.query("advertiserId");
+    if (adv && !/^[0-9a-f-]{36}$/i.test(adv)) return c.json({ error: "invalid_query" }, 400);
+    return c.json({ media: await listMedia(c.get("user"), adv), limits: MEDIA_LIMITS });
+  })
 
   .post("/upload-url", async (c) => {
     const parsed = requestSchema.safeParse(await c.req.json().catch(() => null));
@@ -98,6 +111,8 @@ export const adminMediaRoutes = new Hono<AdminEnv>()
     // ความยาว/ความละเอียดอ่านจาก browser — ตรวจซ้ำที่นี่ตามสเปก D-5
     const problems = mediaSpecProblems(b.kind, { durationMs: b.durationMs ?? null, width: b.width ?? null, height: b.height ?? null });
     if (problems.length) return c.json({ error: "spec_mismatch", message: problems.join(" · "), problems }, 400);
+    const adv = await getAdvertiser(c.get("user"), b.advertiserId);
+    if (!adv || !adv.active) return c.json({ error: "invalid_advertiser", message: "ไม่พบผู้ลงโฆษณา หรือถูกปิดใช้" }, 400);
 
     const id = randomUUID();
     const now = new Date();
@@ -114,14 +129,13 @@ export const adminMediaRoutes = new Hono<AdminEnv>()
       durationMs: b.durationMs ?? null,
       width: b.width ?? null,
       height: b.height ?? null,
+      advertiserId: adv.id,
       uploadedBy: c.get("user").id,
     });
     await audit({ userId: c.get("user").id, action: "create", entity: "media", entityId: id, detail: `${b.kind} ${b.bytes} bytes` });
     return c.json({ mediaId: id, uploadUrl, headers: { "Content-Type": b.mime } });
   })
 
-  // ยืนยันว่าอัปโหลดครบ: ขนาดใน R2 ต้องตรงกับที่แจ้งตอนขอ URL แล้วจึงบันทึก sha256 (สื่อพร้อมใช้)
-  // sha256 คำนวณที่ browser — อุปกรณ์ตรวจซ้ำหลังดาวน์โหลด ถ้าไม่ตรงจะไม่เล่น
   // แก้เวลาแสดงภาพ (AD-123) — เฉพาะภาพ · มีผลกับอุปกรณ์ในรอบ sync ถัดไป (ETag เปลี่ยน)
   .patch("/:id", async (c) => {
     const { minImageDisplayMs, maxDurationMs } = MEDIA_SPEC;
@@ -139,6 +153,8 @@ export const adminMediaRoutes = new Hono<AdminEnv>()
     return c.json({ ok: true });
   })
 
+  // ยืนยันว่าอัปโหลดครบ: ขนาดใน R2 ต้องตรงกับที่แจ้งตอนขอ URL แล้วจึงบันทึก sha256 (สื่อพร้อมใช้)
+  // sha256 คำนวณที่ browser — อุปกรณ์ตรวจซ้ำหลังดาวน์โหลด ถ้าไม่ตรงจะไม่เล่น
   .post("/:id/complete", async (c) => {
     const body = z.object({ sha256: z.string().regex(/^[0-9a-f]{64}$/) }).safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "invalid_body" }, 400);

@@ -1,6 +1,6 @@
 // creative ของแคมเปญ (AD-107) — หนึ่งแคมเปญมีได้หลายช่องทาง/หลายชิ้น
 // announcer_screen (จอในรถ) / smart_sign (จอป้าย) = วิดีโอ/ภาพ และ/หรือข้อความวิ่ง · announcer_audio เลิกใช้ (AD-122)
-// แก้ได้เมื่อแก้แคมเปญได้ (ร่าง/ถูกปฏิเสธ) · สื่อต้องอัปโหลดเสร็จและผู้ใช้มองเห็นในคลังสื่อ
+// แก้ได้เมื่อแก้แคมเปญได้ (ร่าง/ถูกปฏิเสธ) · สื่อต้องอัปโหลดเสร็จและอยู่ในคลังของผู้ลงโฆษณาของแคมเปญ (AD-124)
 import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -87,11 +87,12 @@ export const adminCreativeRoutes = new Hono<AdminEnv>()
             eq(s.mediaAssets.id, v.mediaId),
             isNull(s.mediaAssets.deletedAt),
             isNotNull(s.mediaAssets.sha256),
-            me.role === "project_admin" ? eq(s.mediaAssets.uploadedBy, me.id) : undefined,
+            // สื่อต้องเป็นของผู้ลงโฆษณาของแคมเปญนี้ (AD-124)
+            r.campaign.advertiserId ? eq(s.mediaAssets.advertiserId, r.campaign.advertiserId) : isNull(s.mediaAssets.id),
           ),
         )
         .limit(1);
-      if (!m) return c.json({ error: "invalid_media", message: "ไม่พบสื่อ หรือสื่อยังอัปโหลดไม่เสร็จ" }, 400);
+      if (!m) return c.json({ error: "invalid_media", message: "ไม่พบสื่อในคลังของผู้ลงโฆษณาแคมเปญนี้ หรือสื่อยังอัปโหลดไม่เสร็จ" }, 400);
       if (!CHANNEL_MEDIA_KINDS[v.channel].includes(m.kind))
         return c.json({ error: "invalid_media", message: `ช่องทางนี้ใช้สื่อชนิด ${m.kind} ไม่ได้` }, 400);
     }

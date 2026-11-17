@@ -51,7 +51,7 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
       <CreativesEditor
         campaignId={c.id}
         creatives={await listCreatives(c.id)}
-        media={editable ? (await listMedia(user)).filter((m) => m.ready).map((m) => ({ id: m.id, kind: m.kind as MediaKind, originalName: m.originalName })) : []}
+        media={editable && c.advertiserId ? (await listMedia(user, c.advertiserId)).filter((m) => m.ready).map((m) => ({ id: m.id, kind: m.kind as MediaKind, originalName: m.originalName })) : []}
         readOnly={!editable}
       />
     </div>

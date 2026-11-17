@@ -43,6 +43,13 @@
       "when": 1794904713675,
       "tag": "0005_evt_office_login",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1794910370411,
+      "tag": "0006_media_under_advertiser",
+      "breakpoints": true
     }
   ]
 }

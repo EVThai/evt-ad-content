@@ -4,6 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { getDb, schema } from "@evt/ad-db";
+import { ensureEvtAdvertiser, ensureProjectAdvertiser, isGeneralAdvertiser } from "../advertisers";
 import { audit } from "../audit";
 import { requireAdmin, type AdminEnv, type SessionUser } from "../auth";
 import {
@@ -30,15 +31,26 @@ async function checkRefs(db: Db, u: SessionUser, v: CampaignInput) {
     const [p] = await db.select().from(s.projectRefs).where(eq(s.projectRefs.projectCode, v.ownerProjectCode)).limit(1);
     if (!p) return "ไม่พบโครงการ";
   }
-  if (v.advertiserId) {
+  if (v.kind === "network_ad" && v.advertiserId) {
     const [a] = await db.select().from(s.advertisers).where(and(eq(s.advertisers.id, v.advertiserId), eq(s.advertisers.active, true))).limit(1);
     if (!a) return "ไม่พบผู้ลงโฆษณา (หรือถูกปิดใช้)";
+    if (!isGeneralAdvertiser(a)) return "แคมเปญโฆษณาต้องเลือกผู้ลงโฆษณาทั่วไป (ไม่ใช่ของโครงการ/EVT)";
   }
   if (v.categoryCode) {
     const [cat] = await db.select().from(s.categories).where(eq(s.categories.code, v.categoryCode)).limit(1);
     if (!cat) return "ไม่พบหมวด";
   }
   return null;
+}
+
+/** ผู้ลงโฆษณาของแคมเปญ (AD-124): โฆษณา = ที่เลือก · คอนเทนต์โครงการ = ของโครงการเจ้าของ · ประกาศระบบ = EVT */
+async function resolveAdvertiser(db: Db, v: CampaignInput): Promise<CampaignInput> {
+  if (v.kind === "network_ad") return v;
+  if (v.kind === "project_pr") {
+    const [p] = await db.select().from(s.projectRefs).where(eq(s.projectRefs.projectCode, v.ownerProjectCode!)).limit(1);
+    return { ...v, advertiserId: (await ensureProjectAdvertiser(db, p.projectCode, p.name)).id };
+  }
+  return { ...v, advertiserId: (await ensureEvtAdvertiser(db)).id };
 }
 
 const invalid = (issues: { path: PropertyKey[]; message: string }[]) => ({
@@ -65,9 +77,10 @@ export const adminCampaignRoutes = new Hono<AdminEnv>()
     const db = getDb();
     const problem = await checkRefs(db, me, parsed.data);
     if (problem) return c.json({ error: "forbidden_or_invalid", message: problem }, 400);
+    const v = await resolveAdvertiser(db, parsed.data);
     const [row] = await db
       .insert(s.campaigns)
-      .values({ ...inputToRow(parsed.data), status: "draft", createdBy: me.id })
+      .values({ ...inputToRow(v), status: "draft", createdBy: me.id })
       .returning({ id: s.campaigns.id });
     await audit({ userId: me.id, action: "create", entity: "campaign", entityId: row.id, detail: `${parsed.data.kind} · ${parsed.data.name}` });
     return c.json({ id: row.id }, 201);
@@ -87,9 +100,10 @@ export const adminCampaignRoutes = new Hono<AdminEnv>()
     const problem = await checkRefs(db, me, parsed.data);
     if (problem) return c.json({ error: "forbidden_or_invalid", message: problem }, 400);
 
+    const v = await resolveAdvertiser(db, parsed.data);
     const before = rowToInput(cur);
-    const changed = (Object.keys(before) as (keyof CampaignInput)[]).filter((k) => before[k] !== parsed.data[k]);
-    await db.update(s.campaigns).set(inputToRow(parsed.data)).where(eq(s.campaigns.id, cur.id));
+    const changed = (Object.keys(before) as (keyof CampaignInput)[]).filter((k) => before[k] !== v[k]);
+    await db.update(s.campaigns).set(inputToRow(v)).where(eq(s.campaigns.id, cur.id));
     if (changed.length) await audit({ userId: me.id, action: "update", entity: "campaign", entityId: cur.id, detail: `แก้ ${changed.join(", ")}` });
     return c.json({ ok: true });
   })

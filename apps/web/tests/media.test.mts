@@ -1,4 +1,5 @@
 // คลังสื่อ (AD-103) — ขอ URL, ตรวจขนาดใน R2 ก่อนเปิดใช้, สิทธิ์ project_admin, ลบสื่อที่ใช้อยู่ไม่ได้
+// สื่ออยู่ภายใต้ผู้ลงโฆษณา (AD-124): project_admin เห็น/อัปโหลดได้เฉพาะผู้ลงโฆษณาของโครงการตัวเอง
 // R2 แทนด้วย stub ใน storage (ไม่ต่อ R2 จริง)
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -23,6 +24,8 @@ const [, pa] = await db
   ])
   .returning();
 await db.insert(s.userProjects).values({ userId: pa.id, projectCode: "CU" });
+const [acme] = await db.insert(s.advertisers).values({ name: "Acme" }).returning();
+const [cuAdv] = await db.insert(s.advertisers).values({ name: "จุฬา", projectCode: "CU" }).returning();
 
 const cookieFor = async (email: string) =>
   (await app.request("/api/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: PASSWORD }) }))
@@ -35,13 +38,16 @@ const api = async (path: string, method: string, cookie: string, body?: unknown)
 const sales = await cookieFor("sales@evthai.com");
 const paC = await cookieFor("pa@evthai.com");
 const SHA = "a".repeat(64);
-const video = { kind: "video", mime: "video/mp4", bytes: 1000, originalName: "ad.mp4", durationMs: 30000, width: 1920, height: 1080 };
+const video = { advertiserId: acme.id, kind: "video", mime: "video/mp4", bytes: 1000, originalName: "ad.mp4", durationMs: 30000, width: 1920, height: 1080 };
 const keyOf = async (id: string) => (await db.select().from(s.mediaAssets).where(eq(s.mediaAssets.id, id)))[0].r2Key;
 
 test("ขอ URL: ชนิดไม่รองรับ / ใหญ่เกิน → 400 · ถูกต้อง → presigned PUT", async () => {
   assert.equal((await api("/api/admin/media/upload-url", "POST", sales, { ...video, mime: "video/avi" })).body.error, "unsupported_type");
   // ไฟล์เสียงล้วนเลิกใช้ (AD-122)
-  assert.equal((await api("/api/admin/media/upload-url", "POST", sales, { kind: "audio", mime: "audio/mpeg", bytes: 10, originalName: "a.mp3", durationMs: 1000 })).status, 400);
+  assert.equal((await api("/api/admin/media/upload-url", "POST", sales, { advertiserId: acme.id, kind: "audio", mime: "audio/mpeg", bytes: 10, originalName: "a.mp3", durationMs: 1000 })).status, 400);
+  // ต้องระบุผู้ลงโฆษณา (AD-124)
+  const { advertiserId: _a, ...noAdv } = video;
+  assert.equal((await api("/api/admin/media/upload-url", "POST", sales, noAdv)).status, 400);
   assert.equal((await api("/api/admin/media/upload-url", "POST", sales, { ...video, bytes: 300 * 1024 * 1024 })).body.error, "file_too_large");
   const spec = await api("/api/admin/media/upload-url", "POST", sales, { ...video, durationMs: 45_000, width: 1080, height: 1920 });
   assert.equal(spec.body.error, "spec_mismatch");
@@ -70,11 +76,13 @@ test("complete ได้เฉพาะคนที่อัปโหลด", as
   assert.equal((await api(`/api/admin/media/${mediaId}/complete`, "POST", paC, { sha256: SHA })).status, 404);
 });
 
-test("project_admin เห็น/ลบเฉพาะสื่อของตัวเอง · sales เห็นทั้งหมด", async () => {
-  const { mediaId } = (await api("/api/admin/media/upload-url", "POST", paC, { ...video, originalName: "pa.mp4" })).body;
+test("project_admin เห็น/อัปโหลด/ลบเฉพาะสื่อของผู้ลงโฆษณาโครงการตัวเอง · sales เห็นทั้งหมด · กรองตามผู้ลงโฆษณาได้", async () => {
+  assert.equal((await api("/api/admin/media/upload-url", "POST", paC, { ...video, originalName: "x.mp4" })).body.error, "invalid_advertiser");
+  const { mediaId } = (await api("/api/admin/media/upload-url", "POST", paC, { ...video, advertiserId: cuAdv.id, originalName: "pa.mp4" })).body;
   const paList = (await api("/api/admin/media", "GET", paC)).body.media;
   assert.deepEqual(paList.map((m: any) => m.originalName), ["pa.mp4"]);
   assert.ok((await api("/api/admin/media", "GET", sales)).body.media.length >= 4);
+  assert.deepEqual((await api(`/api/admin/media?advertiserId=${cuAdv.id}`, "GET", sales)).body.media.map((m: any) => m.originalName), ["pa.mp4"]);
   const salesItem = (await api("/api/admin/media", "GET", sales)).body.media.find((m: any) => m.originalName === "ad.mp4");
   assert.equal((await api(`/api/admin/media/${salesItem.id}`, "DELETE", paC)).status, 404);
   assert.equal((await api(`/api/admin/media/${mediaId}`, "DELETE", paC)).status, 200);
@@ -106,8 +114,8 @@ test("preview → 302 ไป presigned URL", async () => {
 
 test("ภาพ (AD-123): อัปโหลดพร้อมเวลาแสดง · แก้เวลาแสดงได้ · วิดีโอแก้ไม่ได้ · ส่งใน manifest", async () => {
   const image = { kind: "image", mime: "image/png", bytes: 500, originalName: "banner.png", width: 1920, height: 1080 };
-  assert.equal((await api("/api/admin/media/upload-url", "POST", sales, image)).body.error, "spec_mismatch", "ไม่ระบุเวลาแสดง");
-  const { mediaId } = (await api("/api/admin/media/upload-url", "POST", sales, { ...image, durationMs: 8000 })).body;
+  assert.equal((await api("/api/admin/media/upload-url", "POST", sales, { ...image, advertiserId: acme.id })).body.error, "spec_mismatch", "ไม่ระบุเวลาแสดง");
+  const { mediaId } = (await api("/api/admin/media/upload-url", "POST", sales, { ...image, advertiserId: acme.id, durationMs: 8000 })).body;
   objects.set(await keyOf(mediaId), 500);
   assert.equal((await api(`/api/admin/media/${mediaId}/complete`, "POST", sales, { sha256: SHA })).status, 200);
   assert.equal((await api(`/api/admin/media/${mediaId}`, "PATCH", sales, { displayMs: 60_000 })).status, 400);
