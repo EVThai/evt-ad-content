@@ -7,13 +7,15 @@
     "build": "next build",
     "start": "next start -p 3010",
     "check-types": "next typegen && tsc --noEmit",
-    "smoke:manifest": "tsx scripts/manifest-smoke.mts"
+    "smoke:manifest": "tsx scripts/manifest-smoke.mts",
+    "smoke:auth": "tsx scripts/auth-smoke.mts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1170.0",
     "@aws-sdk/s3-request-presigner": "^3.1170.0",
     "@evt/ad-db": "workspace:*",
     "@evt/ad-shared": "workspace:*",
+    "bcryptjs": "^3.0.3",
     "drizzle-orm": "catalog:",
     "hono": "^4.13.19",
     "next": "catalog:",

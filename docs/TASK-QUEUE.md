@@ -16,9 +16,9 @@
 | AD-004 | สร้าง R2 bucket `evt-ad-media` (private, location hint APAC) + API token เฉพาะ bucket + CORS ให้โดเมนหลังบ้าน | S | — | รอเริ่ม | ตั้ง billing alert (O-5) |
 | AD-005 | สร้าง Vercel project (Root `apps/web`, region `sin1`) + env ตาม `.env.example` | S | AD-003, AD-004 | รอเริ่ม | ตรวจ `/api/health` |
 | AD-006 | ขอ Station API key สำหรับระบบนี้ + ตั้ง cron (`scripts/cron.sql` หรือ Vercel Cron) → รัน `sync-refs` ครั้งแรก | S | AD-005 | รอเริ่ม | ใช้ key แยกจากแอปเสียงตามสาย |
-| AD-007 | Login/logout หลังบ้าน (bcrypt + cookie `evt_ad_session` httpOnly, Secure, SameSite=Lax) + สคริปต์สร้าง super_admin คนแรก | M | AD-003 | รอเริ่ม | `requireAdmin` มีแล้ว — ตอนนี้ทุก route หลังบ้านตอบ 401 |
+| AD-007 | Login/logout หลังบ้าน (bcrypt + cookie `evt_ad_session` httpOnly, Secure, SameSite=Lax) + สคริปต์สร้าง super_admin คนแรก | M | AD-003 | เสร็จ | 2026-11-17 · `/api/auth/login`, `/logout`, `/me` + หน้า `/login` + `pnpm --filter @evt/ad-db create-admin` · session 12 ชม. · `smoke:auth` ผ่าน (PGlite) · ยังไม่ได้ทดสอบกับ Supabase จริง (รอ AD-003) |
 | AD-008 | Layout หลังบ้าน + เมนู + ป้องกันหน้า (redirect ไป login) | M | AD-007 | รอเริ่ม | |
-| AD-009 | Audit log helper (เขียน `audit_logs` ทุกการแก้แคมเปญ/อนุมัติ/อุปกรณ์) | S | AD-007 | รอเริ่ม | |
+| AD-009 | Audit log helper (เขียน `audit_logs` ทุกการแก้แคมเปญ/อนุมัติ/อุปกรณ์) | S | AD-007 | กำลังทำ | |
 
 ## เฟส 1 — MVP หลังบ้าน (เป้าหมาย 19 ธ.ค. 2026)
 

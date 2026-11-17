@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import { getDb } from "@evt/ad-db";
 import { adminMediaRoutes } from "./routes/admin-media";
+import { authRoutes } from "./routes/auth";
 import { cronRoutes } from "./routes/cron";
 import { deviceRoutes } from "./routes/device";
 
@@ -23,6 +24,7 @@ export const app = new Hono()
     }
     return c.json({ status: db === "ok" ? "ok" : "degraded", db }, db === "ok" ? 200 : 503);
   })
+  .route("/auth", authRoutes)
   .route("/device", deviceRoutes)
   .route("/admin/media", adminMediaRoutes)
   .route("/cron", cronRoutes);
