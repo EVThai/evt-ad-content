@@ -49,6 +49,12 @@ test("ลงทะเบียนจอป้าย: ต้องมีป้า
   assert.equal((await api("/api/admin/devices", "POST", C.root, { code: "SIGN-CU-01", type: "announcer", projectCode: "CU" })).body.error, "code_taken");
 });
 
+test("ลงทะเบียนรหัสเดียวกันพร้อมกัน → 201 หนึ่งครั้ง ที่เหลือ 409 (ไม่ใช่ 500)", async () => {
+  const body = { code: "RACE-1", type: "announcer", projectCode: "KU" };
+  const codes = await Promise.all(Array.from({ length: 4 }, () => api("/api/admin/devices", "POST", C.root, body).then((r) => r.status)));
+  assert.deepEqual(codes.sort(), [201, 409, 409, 409]);
+});
+
 test("รายการไม่มี key · project_admin เห็น/ลงทะเบียนเฉพาะโครงการตัวเอง · sales เข้าไม่ได้", async () => {
   await api("/api/admin/devices", "POST", C.root, { code: "ANN-KU-01", type: "announcer", projectCode: "KU", vehicleRef: "KU-07" });
   const list = (await api("/api/admin/devices", "GET", C.pa)).body.devices;

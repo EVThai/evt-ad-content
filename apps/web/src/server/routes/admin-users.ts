@@ -7,6 +7,7 @@ import { getDb, schema } from "@evt/ad-db";
 import { USER_ROLES } from "@evt/ad-shared";
 import { audit } from "../audit";
 import { destroyUserSessions, requireAdmin, type AdminEnv } from "../auth";
+import { isUniqueViolation } from "../db-errors";
 import { hashPassword, temporaryPassword } from "../password";
 import { listActiveProjects, listUsers } from "../users";
 
@@ -67,18 +68,24 @@ export const adminUserRoutes = new Hono<AdminEnv>()
     const password = temporaryPassword();
     const passwordHash = await hashPassword(password);
     const me = c.get("user");
-    const id = await db.transaction(async (tx) => {
-      const [u] = await tx
-        .insert(s.users)
-        .values({ email: b.email, displayName: b.displayName, role: b.role, passwordHash, mustChangePassword: true })
-        .returning({ id: s.users.id });
-      if (b.role === "project_admin")
-        await tx.insert(s.userProjects).values([...new Set(b.projectCodes)].map((projectCode) => ({ userId: u.id, projectCode })));
-      const projects = b.role === "project_admin" ? ` · โครงการ ${[...new Set(b.projectCodes)].join(", ")}` : "";
-      await audit({ userId: me.id, action: "create", entity: "user", entityId: u.id, detail: `role ${b.role}${projects}` }, tx);
-      return u.id;
-    });
-    return c.json({ id, temporaryPassword: password }, 201);
+    try {
+      const id = await db.transaction(async (tx) => {
+        const [u] = await tx
+          .insert(s.users)
+          .values({ email: b.email, displayName: b.displayName, role: b.role, passwordHash, mustChangePassword: true })
+          .returning({ id: s.users.id });
+        if (b.role === "project_admin")
+          await tx.insert(s.userProjects).values([...new Set(b.projectCodes)].map((projectCode) => ({ userId: u.id, projectCode })));
+        const projects = b.role === "project_admin" ? ` · โครงการ ${[...new Set(b.projectCodes)].join(", ")}` : "";
+        await audit({ userId: me.id, action: "create", entity: "user", entityId: u.id, detail: `role ${b.role}${projects}` }, tx);
+        return u.id;
+      });
+      return c.json({ id, temporaryPassword: password }, 201);
+    } catch (e) {
+      // สองคำขอสร้างอีเมลเดียวกันพร้อมกัน — ตัวที่สองชน unique
+      if (isUniqueViolation(e)) return c.json({ error: "email_taken", message: "อีเมลนี้มีบัญชีอยู่แล้ว" }, 409);
+      throw e;
+    }
   })
 
   .patch("/:id", async (c) => {

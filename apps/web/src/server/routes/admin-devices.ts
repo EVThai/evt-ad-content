@@ -8,6 +8,7 @@ import { DEVICE_TYPES, healthOf, type DeviceHealth } from "@evt/ad-shared";
 import { audit } from "../audit";
 import { canAccessProject, requireAdmin, type AdminEnv, type SessionUser } from "../auth";
 import { randomToken, sha256Hex } from "../crypto";
+import { isUniqueViolation } from "../db-errors";
 import { manifestFreshness } from "../device-status";
 import { buildManifest } from "../manifest";
 
@@ -147,10 +148,17 @@ export const adminDeviceRoutes = new Hono<AdminEnv>()
     if (taken) return c.json({ error: "code_taken", message: "รหัสอุปกรณ์นี้มีอยู่แล้ว" }, 409);
 
     const { key, keyHash } = newKey();
-    const [row] = await db
+    const inserted = await db
       .insert(s.devices)
       .values({ code: v.code, type: v.type, projectCode: v.projectCode, stopId: v.stopId, vehicleRef: v.type === "announcer" ? v.vehicleRef : null, keyHash })
-      .returning({ id: s.devices.id });
+      .returning({ id: s.devices.id })
+      .catch((e: unknown) => {
+        // สองคำขอลงทะเบียนรหัสเดียวกันพร้อมกัน — ตัวที่สองชน unique
+        if (isUniqueViolation(e)) return null;
+        throw e;
+      });
+    if (!inserted) return c.json({ error: "code_taken", message: "รหัสอุปกรณ์นี้มีอยู่แล้ว" }, 409);
+    const [row] = inserted;
     await audit({ userId: me.id, action: "create", entity: "device", entityId: row.id, detail: `${v.code} · ${v.type} · ${v.projectCode}` });
     return c.json({ id: row.id, code: v.code, deviceKey: key }, 201);
   })

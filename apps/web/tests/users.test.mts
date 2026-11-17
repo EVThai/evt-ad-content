@@ -62,6 +62,12 @@ describe("สร้างบัญชี + รหัสชั่วคราว"
     assert.equal((await api("/api/admin/users", "POST", rootCookie, { email: "Sales@EVThai.com", displayName: "x", role: "sales" })).status, 409);
   });
 
+  test("สร้างอีเมลเดียวกันพร้อมกัน → 201 หนึ่งครั้ง ที่เหลือ 409 (ไม่ใช่ 500)", async () => {
+    const body = { email: "race@evthai.com", displayName: "Race", role: "sales" };
+    const codes = await Promise.all(Array.from({ length: 4 }, () => api("/api/admin/users", "POST", rootCookie, body).then((r) => r.status)));
+    assert.deepEqual(codes.sort(), [201, 409, 409, 409]);
+  });
+
   test("สร้าง project_admin → ได้รหัสชั่วคราวครั้งเดียว + ผูกโครงการ + audit", async () => {
     const r = await api("/api/admin/users", "POST", rootCookie, { email: "pa@evthai.com", displayName: "PA", role: "project_admin", projectCodes: ["CU", "CU"] });
     assert.equal(r.status, 201);
