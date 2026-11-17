@@ -9,12 +9,12 @@ import type { DeviceListItem } from "@/server/routes/admin-devices";
 const TYPE_LABELS: Record<DeviceType, string> = { announcer: "เสียงตามสาย", smart_sign: "จอป้าย" };
 const HEALTH: Record<DeviceHealth, { label: string; style: string }> = {
   online: { label: "ออนไลน์", style: "bg-emerald-100 text-emerald-800" },
-  offline: { label: "ไม่ได้เชื่อมต่อสักพัก", style: "bg-slate-100 text-slate-700" },
+  offline: { label: "ไม่ได้เชื่อมต่อสักพัก", style: "bg-gray-100 text-gray-700" },
   silent: { label: `เงียบเกิน ${SILENT_HOURS} ชม.`, style: "bg-red-100 text-red-700" },
   never: { label: "ยังไม่เคยเชื่อมต่อ", style: "bg-amber-100 text-amber-800" },
 };
-const input = "mt-1 w-full rounded-md border border-slate-300 px-3 py-2 focus:border-slate-500 focus:outline-none";
-const btn = "rounded-md border border-slate-300 px-3 py-1 text-sm hover:bg-slate-50 disabled:opacity-60";
+const input = "mt-1 w-full rounded-xl border border-gray-300 px-3 py-2 focus:border-brand focus:ring-2 focus:ring-brand focus:outline-none";
+const btn = "rounded-xl border border-gray-300 px-3 py-1 text-sm hover:bg-gray-50 disabled:opacity-60";
 
 const fmt = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString("th-TH", { timeZone: "Asia/Bangkok", dateStyle: "short", timeStyle: "short" }) : "ยังไม่เคยเชื่อมต่อ";
@@ -88,10 +88,10 @@ export function DevicesManager({ devices, projects }: { devices: DeviceListItem[
   return (
     <div className="mt-6 space-y-4">
       {issued && (
-        <div role="status" className="rounded-md border border-amber-300 bg-amber-50 p-4 text-sm">
+        <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm">
           <p className="font-medium">Device key ของ {issued.code} (แสดงครั้งเดียว)</p>
           <p className="mt-2 font-mono text-base break-all select-all">{issued.key}</p>
-          <p className="mt-2 text-slate-600">ใส่ในแอปบนเครื่องที่ช่อง Device key · ห้ามส่งทางแชตกลุ่มหรืออีเมล · หายแล้วออกใหม่ได้</p>
+          <p className="mt-2 text-gray-600">ใส่ในแอปบนเครื่องที่ช่อง Device key · ห้ามส่งทางแชตกลุ่มหรืออีเมล · หายแล้วออกใหม่ได้</p>
           <button type="button" className={`${btn} mt-3`} onClick={() => setIssued(null)}>
             ปิด
           </button>
@@ -104,7 +104,7 @@ export function DevicesManager({ devices, projects }: { devices: DeviceListItem[
       )}
 
       {draft ? (
-        <form onSubmit={create} className="space-y-4 rounded-lg border border-slate-200 bg-white p-5">
+        <form onSubmit={create} className="space-y-4 rounded-2xl border border-gray-100 bg-white shadow-sm p-5">
           <h2 className="font-medium">ลงทะเบียนอุปกรณ์</h2>
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block">
@@ -158,7 +158,7 @@ export function DevicesManager({ devices, projects }: { devices: DeviceListItem[
             )}
           </div>
           <div className="flex gap-2">
-            <button type="submit" disabled={busy} className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-60">
+            <button type="submit" disabled={busy} className="rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-dark disabled:opacity-60">
               ลงทะเบียนและออก key
             </button>
             <button type="button" className={btn} onClick={() => setDraft(null)}>
@@ -170,7 +170,7 @@ export function DevicesManager({ devices, projects }: { devices: DeviceListItem[
         projects.length > 0 && (
           <button
             type="button"
-            className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700"
+            className="rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-dark"
             onClick={() => setDraft({ code: "", type: "smart_sign", projectCode: projects[0].code, stopId: "", vehicleRef: "" })}
           >
             ลงทะเบียนอุปกรณ์
@@ -179,11 +179,11 @@ export function DevicesManager({ devices, projects }: { devices: DeviceListItem[
       )}
 
       {devices.length === 0 ? (
-        <p className="text-sm text-slate-500">ยังไม่มีอุปกรณ์</p>
+        <p className="text-sm text-gray-500">ยังไม่มีอุปกรณ์</p>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+        <div className="overflow-x-auto rounded-2xl border border-gray-100 bg-white shadow-sm">
           <table className="w-full min-w-[760px] text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
+            <thead className="border-b border-gray-200 bg-gray-50 text-gray-600">
               <tr>
                 <th className="px-4 py-2 font-medium">อุปกรณ์</th>
                 <th className="px-4 py-2 font-medium">โครงการ / ตำแหน่ง</th>
@@ -193,10 +193,10 @@ export function DevicesManager({ devices, projects }: { devices: DeviceListItem[
             </thead>
             <tbody>
               {devices.map((d) => (
-                <tr key={d.id} className={`border-b border-slate-100 last:border-0 ${d.active ? "" : "text-slate-400"}`}>
+                <tr key={d.id} className={`border-b border-gray-100 last:border-0 ${d.active ? "" : "text-gray-400"}`}>
                   <td className="px-4 py-3">
                     <div className="font-medium">{d.code}</div>
-                    <div className="text-slate-500">
+                    <div className="text-gray-500">
                       {TYPE_LABELS[d.type]}
                       {d.appVersion ? ` · แอป ${d.appVersion}` : ""}
                       {d.active ? "" : " · ปิดใช้"}
@@ -204,13 +204,13 @@ export function DevicesManager({ devices, projects }: { devices: DeviceListItem[
                   </td>
                   <td className="px-4 py-3">
                     {d.projectName}
-                    <div className="text-slate-500">{d.type === "smart_sign" ? (d.stopName ?? "—") : d.vehicleRef ? `รถ ${d.vehicleRef}` : ""}</div>
+                    <div className="text-gray-500">{d.type === "smart_sign" ? (d.stopName ?? "—") : d.vehicleRef ? `รถ ${d.vehicleRef}` : ""}</div>
                   </td>
                   <td className="px-4 py-3">
                     {d.active ? (
                       <span className={`rounded-full px-2 py-0.5 text-xs ${HEALTH[d.health].style}`}>{HEALTH[d.health].label}</span>
                     ) : null}
-                    <div className="mt-1 text-slate-500">{fmt(d.lastSeenAt)}</div>
+                    <div className="mt-1 text-gray-500">{fmt(d.lastSeenAt)}</div>
                     {d.manifestUpToDate === false && <div className="text-amber-700">ยังไม่ได้คอนเทนต์ล่าสุด</div>}
                   </td>
                   <td className="px-4 py-3">

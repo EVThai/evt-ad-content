@@ -39,6 +39,7 @@
 | AD-113 | ปิดช่อง: `GET /device/media/:id` ต้องเป็นสื่อที่อยู่ใน manifest ของอุปกรณ์นั้น | S | — | เสร็จ | 2026-11-17 · สร้าง manifest แล้วตรวจว่ามี mediaId นี้ ไม่มี = 404 · `tests/device.test.mts` |
 | AD-114 | ปิดช่อง: `POST /device/play-logs` กรอง creative ที่ไม่มีอยู่ก่อน insert | S | — | เสร็จ | 2026-11-17 · รับเฉพาะ creative ที่แคมเปญ target โครงการของอุปกรณ์ · ตอบ `{accepted, rejected[clientLogId]}` (`PlayLogBatchResponse` ใน shared) — แอปลบ rejected ได้ · `tests/device.test.mts` |
 | AD-115 | Test อัตโนมัติของ `buildManifest` (pglite) ใน CI | M | — | เสร็จ | 2026-11-17 · `pnpm test` (node:test + PGlite) 30 ข้อ: manifest 16, auth 7, device 7 · แทน smoke script เดิม · ลองทำโค้ดเสียแล้ว test จับได้ · CI `.github/workflows/ci.yml` (ยังไม่เคยรันบน GitHub) |
+| AD-116 | ใช้ theme เว็บตาม evt-office (สี ฟอนต์ layout โลโก้) | M | AD-008 | เสร็จ | 2026-11-17 · สี `brand` (#00652E) ใน `globals.css` · ฟอนต์ Montserrat + IBM Plex Sans Thai · sidebar เขียวเข้มแบบ evt-office (`(admin)/admin-shell.tsx`, ย่อได้, มือถือเป็นลิ้นชัก) · หน้า login/เปลี่ยนรหัสแบบ evt-office (`app/auth-card.tsx`) · โลโก้/favicon จาก evt-office |
 
 ## เฟส 2 — เชื่อมอุปกรณ์ (เป้าหมาย 23 ม.ค. 2027)
 

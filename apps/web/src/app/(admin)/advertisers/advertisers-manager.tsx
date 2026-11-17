@@ -5,8 +5,8 @@ import { useState } from "react";
 
 type Advertiser = { id: string; name: string; active: boolean };
 
-const input = "w-full rounded-md border border-slate-300 px-3 py-2 focus:border-slate-500 focus:outline-none";
-const btn = "rounded-md border border-slate-300 px-3 py-1 text-sm hover:bg-slate-50 disabled:opacity-60";
+const input = "w-full rounded-xl border border-gray-300 px-3 py-2 focus:border-brand focus:ring-2 focus:ring-brand focus:outline-none";
+const btn = "rounded-xl border border-gray-300 px-3 py-1 text-sm hover:bg-gray-50 disabled:opacity-60";
 
 export function AdvertisersManager({ advertisers }: { advertisers: Advertiser[] }) {
   const router = useRouter();
@@ -53,7 +53,7 @@ export function AdvertisersManager({ advertisers }: { advertisers: Advertiser[] 
           onChange={(e) => setNewName(e.target.value)}
           className={input}
         />
-        <button type="submit" disabled={busy} className="shrink-0 rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-60">
+        <button type="submit" disabled={busy} className="shrink-0 rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-dark disabled:opacity-60">
           เพิ่ม
         </button>
       </form>
@@ -64,9 +64,9 @@ export function AdvertisersManager({ advertisers }: { advertisers: Advertiser[] 
       )}
 
       {advertisers.length === 0 ? (
-        <p className="text-sm text-slate-500">ยังไม่มีผู้ลงโฆษณา</p>
+        <p className="text-sm text-gray-500">ยังไม่มีผู้ลงโฆษณา</p>
       ) : (
-        <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
+        <ul className="divide-y divide-gray-100 rounded-2xl border border-gray-100 bg-white shadow-sm">
           {advertisers.map((a) => (
             <li key={a.id} className="flex flex-wrap items-center gap-2 px-4 py-3">
               {editing?.id === a.id ? (
@@ -94,7 +94,7 @@ export function AdvertisersManager({ advertisers }: { advertisers: Advertiser[] 
                 </form>
               ) : (
                 <>
-                  <span className={`flex-1 ${a.active ? "" : "text-slate-400 line-through"}`}>{a.name}</span>
+                  <span className={`flex-1 ${a.active ? "" : "text-gray-400 line-through"}`}>{a.name}</span>
                   <button type="button" className={btn} disabled={busy} onClick={() => setEditing({ id: a.id, name: a.name })}>
                     แก้ชื่อ
                   </button>

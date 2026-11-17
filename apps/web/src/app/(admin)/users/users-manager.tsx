@@ -10,8 +10,8 @@ type Props = { users: UserListItem[]; projects: Project[]; roleLabels: Record<Us
 /** ฟอร์มสร้าง/แก้ไข — id = null คือสร้างใหม่ */
 type Draft = { id: string | null; email: string; displayName: string; role: UserRole; projectCodes: string[] };
 
-const input = "mt-1 w-full rounded-md border border-slate-300 px-3 py-2 focus:border-slate-500 focus:outline-none";
-const btn = "rounded-md border border-slate-300 px-3 py-1 text-sm hover:bg-slate-50 disabled:opacity-60";
+const input = "mt-1 w-full rounded-xl border border-gray-300 px-3 py-2 focus:border-brand focus:ring-2 focus:ring-brand focus:outline-none";
+const btn = "rounded-xl border border-gray-300 px-3 py-1 text-sm hover:bg-gray-50 disabled:opacity-60";
 const fmt = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString("th-TH", { timeZone: "Asia/Bangkok", dateStyle: "medium", timeStyle: "short" }) : "—";
 
@@ -76,10 +76,10 @@ export function UsersManager({ users, projects, roleLabels, meId }: Props) {
   return (
     <div className="mt-6 space-y-4">
       {issued && (
-        <div role="status" className="rounded-md border border-amber-300 bg-amber-50 p-4 text-sm">
+        <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm">
           <p className="font-medium">รหัสผ่านชั่วคราวของ {issued.email} (แสดงครั้งเดียว)</p>
           <p className="mt-2 font-mono text-base select-all">{issued.password}</p>
-          <p className="mt-2 text-slate-600">ส่งให้เจ้าของบัญชีทางช่องทางที่ปลอดภัย · ผู้ใช้ต้องตั้งรหัสใหม่ตอน login ครั้งแรก</p>
+          <p className="mt-2 text-gray-600">ส่งให้เจ้าของบัญชีทางช่องทางที่ปลอดภัย · ผู้ใช้ต้องตั้งรหัสใหม่ตอน login ครั้งแรก</p>
           <button type="button" className={`${btn} mt-3`} onClick={() => setIssued(null)}>
             ปิด
           </button>
@@ -92,7 +92,7 @@ export function UsersManager({ users, projects, roleLabels, meId }: Props) {
       )}
 
       {draft ? (
-        <form onSubmit={save} className="space-y-4 rounded-lg border border-slate-200 bg-white p-5">
+        <form onSubmit={save} className="space-y-4 rounded-2xl border border-gray-100 bg-white shadow-sm p-5">
           <h2 className="font-medium">{draft.id ? "แก้ไขผู้ใช้" : "เพิ่มผู้ใช้"}</h2>
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block">
@@ -103,7 +103,7 @@ export function UsersManager({ users, projects, roleLabels, meId }: Props) {
                 disabled={draft.id !== null}
                 value={draft.email}
                 onChange={(e) => setDraft({ ...draft, email: e.target.value })}
-                className={`${input} disabled:bg-slate-100`}
+                className={`${input} disabled:bg-gray-100`}
               />
             </label>
             <label className="block">
@@ -116,7 +116,7 @@ export function UsersManager({ users, projects, roleLabels, meId }: Props) {
                 value={draft.role}
                 disabled={draft.id === meId}
                 onChange={(e) => setDraft({ ...draft, role: e.target.value as UserRole })}
-                className={`${input} disabled:bg-slate-100`}
+                className={`${input} disabled:bg-gray-100`}
               >
                 {USER_ROLES.map((r) => (
                   <option key={r} value={r}>
@@ -130,7 +130,7 @@ export function UsersManager({ users, projects, roleLabels, meId }: Props) {
             <fieldset>
               <legend className="text-sm font-medium">โครงการที่ดูแล</legend>
               {projects.length === 0 ? (
-                <p className="mt-1 text-sm text-slate-500">ยังไม่มีโครงการ — รอ sync จาก evt-fleet-mangement (AD-006)</p>
+                <p className="mt-1 text-sm text-gray-500">ยังไม่มีโครงการ — รอ sync จาก evt-fleet-mangement (AD-006)</p>
               ) : (
                 <div className="mt-2 grid gap-2 sm:grid-cols-2">
                   {projects.map((p) => (
@@ -145,7 +145,7 @@ export function UsersManager({ users, projects, roleLabels, meId }: Props) {
                           })
                         }
                       />
-                      {p.name} <span className="text-slate-400">({p.code})</span>
+                      {p.name} <span className="text-gray-400">({p.code})</span>
                     </label>
                   ))}
                 </div>
@@ -153,7 +153,7 @@ export function UsersManager({ users, projects, roleLabels, meId }: Props) {
             </fieldset>
           )}
           <div className="flex gap-2">
-            <button type="submit" disabled={busy} className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-60">
+            <button type="submit" disabled={busy} className="rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-dark disabled:opacity-60">
               {busy ? "กำลังบันทึก…" : "บันทึก"}
             </button>
             <button type="button" className={btn} onClick={() => setDraft(null)}>
@@ -164,7 +164,7 @@ export function UsersManager({ users, projects, roleLabels, meId }: Props) {
       ) : (
         <button
           type="button"
-          className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700"
+          className="rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-dark"
           onClick={() => {
             setError(null);
             setDraft({ id: null, email: "", displayName: "", role: "sales", projectCodes: [] });
@@ -174,9 +174,9 @@ export function UsersManager({ users, projects, roleLabels, meId }: Props) {
         </button>
       )}
 
-      <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+      <div className="overflow-x-auto rounded-2xl border border-gray-100 bg-white shadow-sm">
         <table className="w-full min-w-[720px] text-left text-sm">
-          <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
+          <thead className="border-b border-gray-200 bg-gray-50 text-gray-600">
             <tr>
               <th className="px-4 py-2 font-medium">ผู้ใช้</th>
               <th className="px-4 py-2 font-medium">บทบาท / โครงการ</th>
@@ -187,15 +187,15 @@ export function UsersManager({ users, projects, roleLabels, meId }: Props) {
           </thead>
           <tbody>
             {users.map((u) => (
-              <tr key={u.id} className={`border-b border-slate-100 last:border-0 ${u.active ? "" : "text-slate-400"}`}>
+              <tr key={u.id} className={`border-b border-gray-100 last:border-0 ${u.active ? "" : "text-gray-400"}`}>
                 <td className="px-4 py-3">
                   <div className="font-medium">{u.displayName}</div>
-                  <div className="text-slate-500">{u.email}</div>
+                  <div className="text-gray-500">{u.email}</div>
                 </td>
                 <td className="px-4 py-3">
                   {roleLabels[u.role]}
                   {u.projectCodes.length > 0 && (
-                    <div className="text-slate-500">{u.projectCodes.map((c) => projectName.get(c) ?? c).join(", ")}</div>
+                    <div className="text-gray-500">{u.projectCodes.map((c) => projectName.get(c) ?? c).join(", ")}</div>
                   )}
                 </td>
                 <td className="px-4 py-3">

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { authButton, authInput } from "../auth-card";
 
 const ERRORS: Record<string, string> = {
   invalid_credentials: "อีเมลหรือรหัสผ่านไม่ถูกต้อง",
@@ -38,7 +39,7 @@ export function LoginForm({ next }: { next: string }) {
   }
 
   return (
-    <form onSubmit={onSubmit} className="mt-6 space-y-4">
+    <form onSubmit={onSubmit} className="space-y-4">
       <label className="block">
         <span className="text-sm font-medium">อีเมล</span>
         <input
@@ -46,7 +47,7 @@ export function LoginForm({ next }: { next: string }) {
           type="email"
           autoComplete="username"
           required
-          className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 focus:border-slate-500 focus:outline-none"
+          className={`mt-1 ${authInput}`}
         />
       </label>
       <label className="block">
@@ -56,18 +57,18 @@ export function LoginForm({ next }: { next: string }) {
           type="password"
           autoComplete="current-password"
           required
-          className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 focus:border-slate-500 focus:outline-none"
+          className={`mt-1 ${authInput}`}
         />
       </label>
       {error && (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">
           {error}
         </p>
       )}
       <button
         type="submit"
         disabled={busy}
-        className="w-full rounded-md bg-slate-900 px-4 py-2 font-medium text-white hover:bg-slate-700 disabled:opacity-60"
+        className={authButton}
       >
         {busy ? "กำลังเข้าสู่ระบบ…" : "เข้าสู่ระบบ"}
       </button>

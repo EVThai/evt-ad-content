@@ -8,8 +8,8 @@ export default async function DevicesPage() {
   const [devices, projects] = await Promise.all([listDevices(user, undefined, true), listProjects(user)]);
   return (
     <div>
-      <h1 className="text-2xl font-semibold">{item.label}</h1>
-      <p className="mt-1 text-slate-600">{item.desc}</p>
+      <h1 className="text-xl font-bold text-gray-900">{item.label}</h1>
+      <p className="mt-0.5 text-sm text-gray-500">{item.desc}</p>
       <DevicesManager devices={devices} projects={projects.filter((p) => p.active).map((p) => ({ code: p.code, name: p.name }))} />
     </div>
   );

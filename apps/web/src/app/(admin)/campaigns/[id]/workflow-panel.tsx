@@ -49,9 +49,9 @@ export function WorkflowPanel({
   const APPROVAL_LABELS = { pending: "รอโครงการอนุมัติ", approved: "โครงการอนุมัติแล้ว", rejected: "โครงการปฏิเสธ" } as const;
   if (!actions.length && !reviewNote && !projectApprovals.length) return null;
   return (
-    <section className="mt-6 space-y-3 rounded-lg border border-slate-200 bg-white p-5">
+    <section className="mt-6 space-y-3 rounded-2xl border border-gray-100 bg-white shadow-sm p-5">
       {reviewNote && (
-        <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">
+        <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
           <span className="font-medium">หมายเหตุจากผู้อนุมัติ:</span> {reviewNote}
         </p>
       )}
@@ -75,8 +75,8 @@ export function WorkflowPanel({
               onClick={() => run(a)}
               className={
                 PRIMARY.includes(a)
-                  ? "rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-60"
-                  : "rounded-md border border-slate-300 px-4 py-2 text-sm hover:bg-slate-50 disabled:opacity-60"
+                  ? "rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-dark disabled:opacity-60"
+                  : "rounded-xl border border-gray-300 px-4 py-2 text-sm hover:bg-gray-50 disabled:opacity-60"
               }
             >
               {labels[a]}

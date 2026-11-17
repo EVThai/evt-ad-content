@@ -8,8 +8,8 @@ export default async function UsersPage() {
   const [users, projects] = await Promise.all([listUsers(), listActiveProjects()]);
   return (
     <div>
-      <h1 className="text-2xl font-semibold">{item.label}</h1>
-      <p className="mt-1 text-slate-600">{item.desc}</p>
+      <h1 className="text-xl font-bold text-gray-900">{item.label}</h1>
+      <p className="mt-0.5 text-sm text-gray-500">{item.desc}</p>
       <UsersManager users={users} projects={projects} roleLabels={ROLE_LABELS} meId={user.id} />
     </div>
   );

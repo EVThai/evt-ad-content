@@ -10,7 +10,7 @@ import type { MediaListItem } from "@/server/routes/admin-media";
 type Limits = typeof MEDIA_LIMITS;
 
 const KIND_LABELS: Record<MediaKind, string> = { video: "วิดีโอ", image: "ภาพ", audio: "เสียง" };
-const btn = "rounded-md border border-slate-300 px-3 py-1 text-sm hover:bg-slate-50 disabled:opacity-60";
+const btn = "rounded-xl border border-gray-300 px-3 py-1 text-sm hover:bg-gray-50 disabled:opacity-60";
 
 const formatBytes = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 const formatDuration = (ms: number | null) => (ms == null ? "" : `${(ms / 1000).toFixed(1)} s`);
@@ -137,7 +137,7 @@ export function MediaManager({ media, limits }: { media: MediaListItem[]; limits
 
   return (
     <div className="mt-6 space-y-4">
-      <div className="rounded-lg border border-slate-200 bg-white p-5">
+      <div className="rounded-2xl border border-gray-100 bg-white shadow-sm p-5">
         <label className="block text-sm font-medium" htmlFor="media-file">
           อัปโหลดไฟล์
         </label>
@@ -150,15 +150,15 @@ export function MediaManager({ media, limits }: { media: MediaListItem[]; limits
           onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])}
           className="mt-2 block w-full text-sm"
         />
-        <p className="mt-2 text-xs text-slate-500">
+        <p className="mt-2 text-xs text-gray-500">
           {(Object.keys(limits) as MediaKind[]).map((k) => `${KIND_LABELS[k]} ≤ ${formatBytes(limits[k].maxBytes)}`).join(" · ")}
         </p>
-        <p className="mt-1 text-xs text-slate-500">
+        <p className="mt-1 text-xs text-gray-500">
           วิดีโอ/เสียงยาวไม่เกิน {MEDIA_SPEC.maxDurationMs / 1000} วินาที · วิดีโอ/ภาพแนวนอน 16:9 ระหว่าง {MEDIA_SPEC.minWidth}×
           {Math.round((MEDIA_SPEC.minWidth * MEDIA_SPEC.screen.height) / MEDIA_SPEC.screen.width)} ถึง {MEDIA_SPEC.screen.width}×{MEDIA_SPEC.screen.height} · วิดีโอ H.264
         </p>
         {status && (
-          <p role="status" className="mt-2 text-sm text-slate-700">
+          <p role="status" className="mt-2 text-sm text-gray-700">
             {status}
           </p>
         )}
@@ -170,11 +170,11 @@ export function MediaManager({ media, limits }: { media: MediaListItem[]; limits
       </div>
 
       {media.length === 0 ? (
-        <p className="text-sm text-slate-500">ยังไม่มีสื่อ</p>
+        <p className="text-sm text-gray-500">ยังไม่มีสื่อ</p>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+        <div className="overflow-x-auto rounded-2xl border border-gray-100 bg-white shadow-sm">
           <table className="w-full min-w-[640px] text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
+            <thead className="border-b border-gray-200 bg-gray-50 text-gray-600">
               <tr>
                 <th className="px-4 py-2 font-medium">ไฟล์</th>
                 <th className="px-4 py-2 font-medium">ชนิด</th>
@@ -185,7 +185,7 @@ export function MediaManager({ media, limits }: { media: MediaListItem[]; limits
             </thead>
             <tbody>
               {media.map((m) => (
-                <tr key={m.id} className="border-b border-slate-100 last:border-0">
+                <tr key={m.id} className="border-b border-gray-100 last:border-0">
                   <td className="max-w-xs truncate px-4 py-3" title={m.originalName}>
                     {m.originalName}
                   </td>

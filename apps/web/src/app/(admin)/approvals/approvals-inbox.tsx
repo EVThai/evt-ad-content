@@ -10,14 +10,14 @@ const STATUS = {
   approved: { label: "อนุมัติแล้ว", style: "bg-emerald-100 text-emerald-800" },
   rejected: { label: "ปฏิเสธแล้ว", style: "bg-red-100 text-red-700" },
 } as const;
-const btn = "rounded-md border border-slate-300 px-3 py-1 text-sm hover:bg-slate-50 disabled:opacity-60";
+const btn = "rounded-xl border border-gray-300 px-3 py-1 text-sm hover:bg-gray-50 disabled:opacity-60";
 
 export function ApprovalsInbox({ approvals }: { approvals: ApprovalItem[] }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  if (!approvals.length) return <p className="mt-6 text-sm text-slate-500">ไม่มีโฆษณาที่รอโครงการตัดสิน</p>;
+  if (!approvals.length) return <p className="mt-6 text-sm text-gray-500">ไม่มีโฆษณาที่รอโครงการตัดสิน</p>;
 
   async function decide(a: ApprovalItem, decision: "approved" | "rejected") {
     let note: string | undefined;
@@ -53,21 +53,21 @@ export function ApprovalsInbox({ approvals }: { approvals: ApprovalItem[] }) {
       {approvals.map((a) => {
         const key = `${a.campaignId}/${a.projectCode}`;
         return (
-          <section key={key} className="rounded-lg border border-slate-200 bg-white p-5">
+          <section key={key} className="rounded-2xl border border-gray-100 bg-white shadow-sm p-5">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <h2 className="font-medium">{a.campaign.name}</h2>
-                <p className="text-sm text-slate-500">
+                <p className="text-sm text-gray-500">
                   {a.campaign.advertiserName ?? "—"} · {a.campaign.categoryName ?? "ไม่ระบุหมวด"} · {a.campaign.startDate} – {a.campaign.endDate ?? "ไม่กำหนด"}
                 </p>
-                <p className="text-sm text-slate-500">ลงใน {a.projectName}</p>
+                <p className="text-sm text-gray-500">ลงใน {a.projectName}</p>
               </div>
               <span className={`rounded-full px-2 py-0.5 text-xs ${STATUS[a.status].style}`}>{STATUS[a.status].label}</span>
             </div>
             <ul className="mt-3 space-y-1 text-sm">
               {a.creatives.map((cr, i) => (
                 <li key={i}>
-                  <span className="text-slate-500">{CHANNEL_LABELS[cr.channel]}:</span>{" "}
+                  <span className="text-gray-500">{CHANNEL_LABELS[cr.channel]}:</span>{" "}
                   {cr.media && (
                     <a
                       href={`/api/admin/approvals/${a.campaignId}/${encodeURIComponent(a.projectCode)}/media/${cr.media.id}`}
@@ -82,14 +82,14 @@ export function ApprovalsInbox({ approvals }: { approvals: ApprovalItem[] }) {
                 </li>
               ))}
             </ul>
-            {a.note && <p className="mt-2 text-sm text-slate-600">เหตุผล: {a.note}</p>}
+            {a.note && <p className="mt-2 text-sm text-gray-600">เหตุผล: {a.note}</p>}
             <div className="mt-4 flex gap-2">
               {a.status !== "approved" && (
                 <button
                   type="button"
                   disabled={busy === key}
                   onClick={() => decide(a, "approved")}
-                  className="rounded-md bg-slate-900 px-4 py-1.5 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-60"
+                  className="rounded-xl bg-brand px-4 py-1.5 text-sm font-medium text-white hover:bg-brand-dark disabled:opacity-60"
                 >
                   อนุมัติให้ลงโครงการ
                 </button>

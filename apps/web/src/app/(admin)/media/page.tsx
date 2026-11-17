@@ -7,9 +7,9 @@ export default async function MediaPage() {
   const media = await listMedia(user);
   return (
     <div>
-      <h1 className="text-2xl font-semibold">{item.label}</h1>
-      <p className="mt-1 text-slate-600">{item.desc}</p>
-      {user.role === "project_admin" && <p className="mt-1 text-sm text-slate-500">แสดงเฉพาะสื่อที่คุณอัปโหลด</p>}
+      <h1 className="text-xl font-bold text-gray-900">{item.label}</h1>
+      <p className="mt-0.5 text-sm text-gray-500">{item.desc}</p>
+      {user.role === "project_admin" && <p className="mt-1 text-sm text-gray-500">แสดงเฉพาะสื่อที่คุณอัปโหลด</p>}
       <MediaManager media={media} limits={MEDIA_LIMITS} />
     </div>
   );

@@ -17,9 +17,9 @@ export async function SectionPlaceholder({ href }: { href: string }) {
   const { item } = await requireSection(href);
   return (
     <div>
-      <h1 className="text-2xl font-semibold">{item.label}</h1>
-      <p className="mt-1 text-slate-600">{item.desc}</p>
-      <p className="mt-6 rounded-md border border-dashed border-slate-300 bg-white p-4 text-sm text-slate-500">
+      <h1 className="text-xl font-bold text-gray-900">{item.label}</h1>
+      <p className="mt-0.5 text-sm text-gray-500">{item.desc}</p>
+      <p className="mt-6 rounded-xl border border-dashed border-gray-300 bg-white p-4 text-sm text-gray-500">
         ยังไม่เปิดใช้ — อยู่ในคิวงาน {item.task}
       </p>
     </div>

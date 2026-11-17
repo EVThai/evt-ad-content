@@ -8,9 +8,9 @@ export default async function EmergencyPage() {
   const [emergencies, projects] = await Promise.all([listEmergencies(user), listProjects(user)]);
   return (
     <div>
-      <h1 className="text-2xl font-semibold">{item.label}</h1>
-      <p className="mt-1 text-slate-600">{item.desc}</p>
-      <p className="mt-1 text-sm text-slate-500">
+      <h1 className="text-xl font-bold text-gray-900">{item.label}</h1>
+      <p className="mt-0.5 text-sm text-gray-500">{item.desc}</p>
+      <p className="mt-1 text-sm text-gray-500">
         เสียงตามสายอ่านออกเสียงทันทีและซ้ำทุก 5 นาที · จอแสดงแถบข้อความ · จนกว่าจะหมดเวลาหรือยกเลิก · ใช้เฉพาะเหตุจำเป็น
       </p>
       <EmergencyConsole

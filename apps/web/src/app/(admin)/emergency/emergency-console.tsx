@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { EmergencyItem } from "@/server/routes/admin-emergency";
 
-const input = "mt-1 w-full rounded-md border border-slate-300 px-3 py-2 focus:border-slate-500 focus:outline-none";
+const input = "mt-1 w-full rounded-xl border border-gray-300 px-3 py-2 focus:border-brand focus:ring-2 focus:ring-brand focus:outline-none";
 const fmt = (iso: string) => new Date(iso).toLocaleString("th-TH", { timeZone: "Asia/Bangkok", dateStyle: "short", timeStyle: "short" });
 const durationLabel = (min: number) => (min >= 60 ? `${min / 60} ชั่วโมง` : `${min} นาที`);
 
@@ -96,9 +96,9 @@ export function EmergencyConsole({
           <label className="block">
             <span className="text-sm font-medium">ข้อความ (อ่านออกเสียงด้วย TTS)</span>
             <textarea required maxLength={300} rows={3} value={message} onChange={(e) => setMessage(e.target.value)} className={input} />
-            <span className="text-xs text-slate-500">{message.length}/300</span>
+            <span className="text-xs text-gray-500">{message.length}/300</span>
           </label>
-          <button type="submit" disabled={busy} className="rounded-md bg-red-700 px-4 py-2 text-sm font-medium text-white hover:bg-red-800 disabled:opacity-60">
+          <button type="submit" disabled={busy} className="rounded-xl bg-red-700 px-4 py-2 text-sm font-medium text-white hover:bg-red-800 disabled:opacity-60">
             {busy ? "กำลังส่ง…" : "ส่งประกาศฉุกเฉิน"}
           </button>
           {result && (
@@ -117,19 +117,19 @@ export function EmergencyConsole({
       <section>
         <h2 className="font-medium">ประกาศล่าสุด</h2>
         {emergencies.length === 0 ? (
-          <p className="mt-2 text-sm text-slate-500">ยังไม่มีประกาศ</p>
+          <p className="mt-2 text-sm text-gray-500">ยังไม่มีประกาศ</p>
         ) : (
-          <ul className="mt-2 divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
+          <ul className="mt-2 divide-y divide-gray-100 rounded-2xl border border-gray-100 bg-white shadow-sm">
             {emergencies.map((e) => (
               <li key={e.id} className="flex flex-wrap items-start gap-3 px-4 py-3 text-sm">
                 <div className="min-w-0 flex-1">
-                  <p className={e.active ? "font-medium" : "text-slate-500"}>{e.message}</p>
-                  <p className="text-slate-500">
+                  <p className={e.active ? "font-medium" : "text-gray-500"}>{e.message}</p>
+                  <p className="text-gray-500">
                     {e.projectName} · ส่ง {fmt(e.createdAt)} · {e.cancelled ? "ยกเลิกแล้ว" : e.active ? `ถึง ${fmt(e.expiresAt)}` : "หมดเวลาแล้ว"}
                   </p>
                 </div>
                 {e.active && (
-                  <button type="button" onClick={() => cancel(e)} className="rounded-md border border-slate-300 px-3 py-1 hover:bg-slate-50">
+                  <button type="button" onClick={() => cancel(e)} className="rounded-xl border border-gray-300 px-3 py-1 hover:bg-gray-50">
                     ยกเลิก
                   </button>
                 )}

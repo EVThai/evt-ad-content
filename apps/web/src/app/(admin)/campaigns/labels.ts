@@ -16,11 +16,11 @@ export const STATUS_LABELS: Record<CampaignStatus, string> = {
 };
 
 export const STATUS_STYLES: Record<CampaignStatus, string> = {
-  draft: "bg-slate-100 text-slate-700",
+  draft: "bg-gray-100 text-gray-700",
   review: "bg-amber-100 text-amber-800",
   approved: "bg-emerald-100 text-emerald-800",
-  paused: "bg-slate-200 text-slate-700",
-  ended: "bg-slate-100 text-slate-500",
+  paused: "bg-gray-200 text-gray-700",
+  ended: "bg-gray-100 text-gray-500",
   rejected: "bg-red-100 text-red-700",
 };
 

@@ -22,15 +22,15 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
   const editable = canManage(user, c) && EDITABLE_STATUSES.includes(c.status);
   return (
     <div>
-      <Link href="/campaigns" className="text-sm text-slate-600 underline">
+      <Link href="/campaigns" className="text-sm text-brand hover:underline">
         ← แคมเปญทั้งหมด
       </Link>
       <div className="mt-2 flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-semibold">{c.name}</h1>
+        <h1 className="text-xl font-bold text-gray-900">{c.name}</h1>
         <span className={`rounded-full px-2 py-0.5 text-xs ${STATUS_STYLES[c.status]}`}>{STATUS_LABELS[c.status]}</span>
       </div>
       {!editable && (
-        <p className="mt-1 text-sm text-slate-500">
+        <p className="mt-1 text-sm text-gray-500">
           {canManage(user, c) ? "แก้ได้เฉพาะแคมเปญที่เป็นร่างหรือถูกปฏิเสธ" : "ดูได้อย่างเดียว"}
         </p>
       )}
