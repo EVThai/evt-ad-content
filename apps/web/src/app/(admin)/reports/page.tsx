@@ -1,5 +1,140 @@
-import { SectionPlaceholder } from "../section";
+// รายงาน Proof-of-Play (AD-401) — ฟอร์มแบบ GET (ลิงก์แชร์ได้) + ดาวน์โหลด CSV
+import { bangkokYmd, listCampaigns } from "@/server/campaigns";
+import { listProjects } from "@/server/projects";
+import { REPORT_GROUPS, playReport, reportQuerySchema, type ReportGroup } from "@/server/reports";
+import { requireSection } from "../section";
 
-export default function Page() {
-  return <SectionPlaceholder href="/reports" />;
+const GROUP_LABELS: Record<ReportGroup, string> = { campaign: "แคมเปญ", project: "โครงการ", device: "อุปกรณ์", day: "วัน" };
+const input = "mt-1 w-full rounded-md border border-slate-300 px-3 py-2";
+const num = (n: number) => n.toLocaleString("th-TH");
+const duration = (sec: number) => (sec >= 3600 ? `${(sec / 3600).toFixed(1)} ชม.` : sec >= 60 ? `${Math.round(sec / 60)} นาที` : `${sec} วินาที`);
+
+export default async function ReportsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  const { user, item } = await requireSection("/reports");
+  const sp = await searchParams;
+  const today = bangkokYmd(new Date());
+  const raw = {
+    from: sp.from || `${today.slice(0, 8)}01`,
+    to: sp.to || today,
+    groupBy: sp.groupBy || "campaign",
+    campaignId: sp.campaignId || undefined,
+    projectCode: sp.projectCode || undefined,
+  };
+  const parsed = reportQuerySchema.safeParse(raw);
+  const allowedProject = !raw.projectCode || user.projectCodes === null || user.projectCodes.includes(raw.projectCode);
+  const [rows, campaigns, projects] = await Promise.all([
+    parsed.success && allowedProject ? playReport(user, parsed.data) : Promise.resolve([]),
+    listCampaigns(user),
+    listProjects(user),
+  ]);
+  const csvHref = `/api/admin/reports/plays?${new URLSearchParams(Object.entries({ ...raw, format: "csv" }).filter(([, v]) => v) as [string, string][])}`;
+  const total = rows.reduce((a, r) => ({ plays: a.plays + r.plays, completed: a.completed + r.completedPlays, sec: a.sec + r.totalSeconds }), { plays: 0, completed: 0, sec: 0 });
+
+  return (
+    <div>
+      <h1 className="text-2xl font-semibold">{item.label}</h1>
+      <p className="mt-1 text-slate-600">{item.desc}</p>
+      <p className="mt-1 text-sm text-slate-500">สรุปจาก log ที่อุปกรณ์ส่งมา อัปเดตทุกชั่วโมง · วันตามเวลาไทย · อุปกรณ์ที่ออฟไลน์จะส่ง log ย้อนหลังเมื่อกลับมาออนไลน์</p>
+
+      <form className="mt-6 grid gap-4 rounded-lg border border-slate-200 bg-white p-5 sm:grid-cols-3 lg:grid-cols-6">
+        <label className="block text-sm">
+          <span className="font-medium">ตั้งแต่</span>
+          <input type="date" name="from" defaultValue={raw.from} className={input} />
+        </label>
+        <label className="block text-sm">
+          <span className="font-medium">ถึง</span>
+          <input type="date" name="to" defaultValue={raw.to} className={input} />
+        </label>
+        <label className="block text-sm">
+          <span className="font-medium">แยกตาม</span>
+          <select name="groupBy" defaultValue={raw.groupBy} className={input}>
+            {REPORT_GROUPS.map((g) => (
+              <option key={g} value={g}>
+                {GROUP_LABELS[g]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block text-sm">
+          <span className="font-medium">แคมเปญ</span>
+          <select name="campaignId" defaultValue={raw.campaignId ?? ""} className={input}>
+            <option value="">ทั้งหมด</option>
+            {campaigns.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block text-sm">
+          <span className="font-medium">โครงการ</span>
+          <select name="projectCode" defaultValue={raw.projectCode ?? ""} className={input}>
+            <option value="">ทั้งหมด</option>
+            {projects.map((p) => (
+              <option key={p.code} value={p.code}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="flex items-end gap-2">
+          <button type="submit" className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700">
+            ดูรายงาน
+          </button>
+          {parsed.success && rows.length > 0 && (
+            <a href={csvHref} className="rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50">
+              CSV
+            </a>
+          )}
+        </div>
+      </form>
+
+      {!parsed.success ? (
+        <p role="alert" className="mt-4 text-sm text-red-600">
+          {parsed.error.issues.map((i) => i.message).join(" · ")}
+        </p>
+      ) : rows.length === 0 ? (
+        <p className="mt-6 text-sm text-slate-500">ไม่มีข้อมูลการเล่นในช่วงนี้</p>
+      ) : (
+        <div className="mt-6 overflow-x-auto rounded-lg border border-slate-200 bg-white">
+          <table className="w-full min-w-[640px] text-left text-sm">
+            <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
+              <tr>
+                <th className="px-4 py-2 font-medium">{GROUP_LABELS[parsed.data.groupBy]}</th>
+                <th className="px-4 py-2 text-right font-medium">เล่น (ครั้ง)</th>
+                <th className="px-4 py-2 text-right font-medium">เล่นจบ</th>
+                <th className="px-4 py-2 text-right font-medium">เวลาเล่นรวม</th>
+                <th className="px-4 py-2 text-right font-medium">อุปกรณ์</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.key} className="border-b border-slate-100 last:border-0">
+                  <td className="px-4 py-3">
+                    {r.label}
+                    {r.sub && <div className="text-slate-500">{r.sub}</div>}
+                  </td>
+                  <td className="px-4 py-3 text-right tabular-nums">{num(r.plays)}</td>
+                  <td className="px-4 py-3 text-right tabular-nums">
+                    {num(r.completedPlays)} <span className="text-slate-400">({r.plays ? Math.round((r.completedPlays / r.plays) * 100) : 0}%)</span>
+                  </td>
+                  <td className="px-4 py-3 text-right tabular-nums">{duration(r.totalSeconds)}</td>
+                  <td className="px-4 py-3 text-right tabular-nums">{num(r.devices)}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot className="border-t border-slate-200 bg-slate-50 font-medium">
+              <tr>
+                <td className="px-4 py-2">รวม</td>
+                <td className="px-4 py-2 text-right tabular-nums">{num(total.plays)}</td>
+                <td className="px-4 py-2 text-right tabular-nums">{num(total.completed)}</td>
+                <td className="px-4 py-2 text-right tabular-nums">{duration(total.sec)}</td>
+                <td className="px-4 py-2" />
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      )}
+    </div>
+  );
 }
