@@ -5,7 +5,8 @@ import type { UserRole } from "@evt/ad-shared";
 
 export type UserListItem = {
   id: string;
-  email: string;
+  email: string | null;
+  evtUsername: string | null;
   displayName: string;
   role: UserRole;
   active: boolean;
@@ -20,6 +21,7 @@ export async function listUsers(db: Db = getDb()): Promise<UserListItem[]> {
       .select({
         id: schema.users.id,
         email: schema.users.email,
+        evtUsername: schema.users.evtUsername,
         displayName: schema.users.displayName,
         role: schema.users.role,
         active: schema.users.active,

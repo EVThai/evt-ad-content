@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { evtOfficeEnabled } from "@/server/evt-office";
 import { currentUser, safeNextPath } from "@/server/page-auth";
 import { AuthCard } from "../auth-card";
 import { LoginForm } from "./login-form";
@@ -11,7 +12,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   if (await currentUser()) redirect(next);
   return (
     <AuthCard title="EVT Ad Content" subtitle="ระบบบริหารโฆษณาและคอนเทนต์ · เข้าสู่ระบบหลังบ้าน">
-      <LoginForm next={next} />
+      <LoginForm next={next} evtMode={evtOfficeEnabled()} />
     </AuthCard>
   );
 }

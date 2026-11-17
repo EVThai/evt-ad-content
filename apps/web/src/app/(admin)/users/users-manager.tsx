@@ -6,16 +6,20 @@ import { USER_ROLES, type UserRole } from "@evt/ad-shared";
 import type { UserListItem } from "@/server/users";
 
 type Project = { code: string; name: string };
-type Props = { users: UserListItem[]; projects: Project[]; roleLabels: Record<UserRole, string>; meId: string };
+/** evtMode = login ด้วยบัญชี EVT Staff Portal: ระบุ username แทนอีเมล · ไม่มีรหัสในระบบนี้ */
+type Props = { users: UserListItem[]; projects: Project[]; roleLabels: Record<UserRole, string>; meId: string; evtMode: boolean };
 /** ฟอร์มสร้าง/แก้ไข — id = null คือสร้างใหม่ */
-type Draft = { id: string | null; email: string; displayName: string; role: UserRole; projectCodes: string[] };
+type Draft = { id: string | null; ident: string; displayName: string; role: UserRole; projectCodes: string[] };
 
 const input = "mt-1 w-full rounded-xl border border-gray-300 px-3 py-2 focus:border-brand focus:ring-2 focus:ring-brand focus:outline-none";
 const btn = "rounded-xl border border-gray-300 px-3 py-1 text-sm hover:bg-gray-50 disabled:opacity-60";
 const fmt = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString("th-TH", { timeZone: "Asia/Bangkok", dateStyle: "medium", timeStyle: "short" }) : "—";
 
-export function UsersManager({ users, projects, roleLabels, meId }: Props) {
+/** ชื่อบัญชีที่ใช้ login */
+const identOf = (u: UserListItem) => u.evtUsername ?? u.email ?? "";
+
+export function UsersManager({ users, projects, roleLabels, meId, evtMode }: Props) {
   const router = useRouter();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -53,8 +57,9 @@ export function UsersManager({ users, projects, roleLabels, meId }: Props) {
     if (!draft) return;
     const projectCodes = draft.role === "project_admin" ? draft.projectCodes : [];
     if (draft.id === null) {
-      const r = await call("/api/admin/users", "POST", { email: draft.email, displayName: draft.displayName, role: draft.role, projectCodes });
-      if (r?.temporaryPassword) setIssued({ email: draft.email, password: r.temporaryPassword });
+      const ident = evtMode ? { evtUsername: draft.ident } : { email: draft.ident };
+      const r = await call("/api/admin/users", "POST", { ...ident, displayName: draft.displayName, role: draft.role, projectCodes });
+      if (r?.temporaryPassword) setIssued({ email: draft.ident, password: r.temporaryPassword });
       if (r) setDraft(null);
     } else {
       const r = await call(`/api/admin/users/${draft.id}`, "PATCH", { displayName: draft.displayName, role: draft.role, projectCodes });
@@ -63,14 +68,14 @@ export function UsersManager({ users, projects, roleLabels, meId }: Props) {
   }
 
   async function toggleActive(u: UserListItem) {
-    if (!confirm(u.active ? `ปิดบัญชี ${u.email}? (ออกจากระบบทันที)` : `เปิดบัญชี ${u.email}?`)) return;
+    if (!confirm(u.active ? `ปิดบัญชี ${identOf(u)}? (ออกจากระบบทันที)` : `เปิดบัญชี ${identOf(u)}?`)) return;
     await call(`/api/admin/users/${u.id}`, "PATCH", { active: !u.active });
   }
 
   async function resetPassword(u: UserListItem) {
-    if (!confirm(`รีเซ็ตรหัสผ่านของ ${u.email}? รหัสเดิมจะใช้ไม่ได้และออกจากระบบทุกเครื่อง`)) return;
+    if (!confirm(`รีเซ็ตรหัสผ่านของ ${identOf(u)}? รหัสเดิมจะใช้ไม่ได้และออกจากระบบทุกเครื่อง`)) return;
     const r = await call(`/api/admin/users/${u.id}/reset-password`, "POST");
-    if (r?.temporaryPassword) setIssued({ email: u.email, password: r.temporaryPassword });
+    if (r?.temporaryPassword) setIssued({ email: identOf(u), password: r.temporaryPassword });
   }
 
   return (
@@ -96,13 +101,13 @@ export function UsersManager({ users, projects, roleLabels, meId }: Props) {
           <h2 className="font-medium">{draft.id ? "แก้ไขผู้ใช้" : "เพิ่มผู้ใช้"}</h2>
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block">
-              <span className="text-sm font-medium">อีเมล</span>
+              <span className="text-sm font-medium">{evtMode ? "ชื่อผู้ใช้ EVT Staff Portal" : "อีเมล"}</span>
               <input
-                type="email"
+                type={evtMode ? "text" : "email"}
                 required
                 disabled={draft.id !== null}
-                value={draft.email}
-                onChange={(e) => setDraft({ ...draft, email: e.target.value })}
+                value={draft.ident}
+                onChange={(e) => setDraft({ ...draft, ident: e.target.value })}
                 className={`${input} disabled:bg-gray-100`}
               />
             </label>
@@ -167,7 +172,7 @@ export function UsersManager({ users, projects, roleLabels, meId }: Props) {
           className="rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-dark"
           onClick={() => {
             setError(null);
-            setDraft({ id: null, email: "", displayName: "", role: "sales", projectCodes: [] });
+            setDraft({ id: null, ident: "", displayName: "", role: "sales", projectCodes: [] });
           }}
         >
           เพิ่มผู้ใช้
@@ -190,7 +195,7 @@ export function UsersManager({ users, projects, roleLabels, meId }: Props) {
               <tr key={u.id} className={`border-b border-gray-100 last:border-0 ${u.active ? "" : "text-gray-400"}`}>
                 <td className="px-4 py-3">
                   <div className="font-medium">{u.displayName}</div>
-                  <div className="text-gray-500">{u.email}</div>
+                  <div className="text-gray-500">{identOf(u)}</div>
                 </td>
                 <td className="px-4 py-3">
                   {roleLabels[u.role]}
@@ -211,16 +216,18 @@ export function UsersManager({ users, projects, roleLabels, meId }: Props) {
                       disabled={busy}
                       onClick={() => {
                         setError(null);
-                        setDraft({ id: u.id, email: u.email, displayName: u.displayName, role: u.role, projectCodes: u.projectCodes });
+                        setDraft({ id: u.id, ident: identOf(u), displayName: u.displayName, role: u.role, projectCodes: u.projectCodes });
                       }}
                     >
                       แก้ไข
                     </button>
                     {u.id !== meId && (
                       <>
-                        <button type="button" className={btn} disabled={busy} onClick={() => resetPassword(u)}>
-                          รีเซ็ตรหัส
-                        </button>
+                        {!evtMode && (
+                          <button type="button" className={btn} disabled={busy} onClick={() => resetPassword(u)}>
+                            รีเซ็ตรหัส
+                          </button>
+                        )}
                         <button type="button" className={btn} disabled={busy} onClick={() => toggleActive(u)}>
                           {u.active ? "ปิดบัญชี" : "เปิดบัญชี"}
                         </button>

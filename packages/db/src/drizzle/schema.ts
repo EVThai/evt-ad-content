@@ -106,9 +106,13 @@ export const routeStopRefs = pgTable(
 // ─── ผู้ใช้หลังบ้าน (session ของระบบเอง ไม่ใช้ Supabase Auth — แบบ evt-office) ─
 export const users = pgTable("users", {
   id: uuid("id").primaryKey().defaultRandom(),
-  email: text("email").notNull().unique(),
+  /** login แบบบัญชีของระบบเอง (ใช้เมื่อไม่ได้ตั้ง EVT_OFFICE_API_URL เช่น dev/test) */
+  email: text("email").unique(),
+  /** login ด้วยบัญชี evt-office (AD-117) — username ใน portal.evthai.com (ตัวพิมพ์เล็ก) */
+  evtUsername: text("evt_username").unique(),
   displayName: text("display_name").notNull(),
-  passwordHash: text("password_hash").notNull(),
+  /** null = บัญชี evt-office (รหัสผ่านอยู่ที่ evt-office ไม่เก็บที่นี่) */
+  passwordHash: text("password_hash"),
   role: userRole("role").notNull(),
   active: boolean("active").notNull().default(true),
   /** true = ใช้รหัสชั่วคราวอยู่ (สร้างใหม่/รีเซ็ต) — ต้องตั้งรหัสใหม่ก่อนใช้เมนูอื่น */

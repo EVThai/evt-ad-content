@@ -53,6 +53,7 @@ pnpm --filter @evt/ad-db create-admin
 | งานเบื้องหลัง (`/api/cron/*`) | `apps/web/src/server/jobs.ts` |
 | sync จาก Station API | `apps/web/src/server/station-api.ts` |
 | session หลังบ้าน (API) | `apps/web/src/server/auth.ts` (`requireAdmin`, `loadSessionUser`) |
+| login ด้วยบัญชี EVT Staff Portal (AD-117) | `apps/web/src/server/evt-office.ts` (เรียก `/api/mobile/auth/login`, `/me`, `/logout` ของ evt-office) · โหมดเลือกด้วย `EVT_OFFICE_API_URL` |
 | login / logout / me / เปลี่ยนรหัส | `apps/web/src/server/routes/auth.ts` · หน้า `src/app/login/`, `src/app/account/password/` |
 | จัดการผู้ใช้ | `apps/web/src/server/routes/admin-users.ts` · `server/users.ts` · หน้า `(admin)/users/` · นโยบายรหัส `server/password.ts` |
 | session ในหน้า Next | `apps/web/src/server/page-auth.ts` (`requireUser` — **ทุก page ต้องเรียกเอง**) |
@@ -103,6 +104,7 @@ pnpm --filter @evt/ad-db create-admin
 - R2: bucket private เสมอ · ห้ามใช้ `r2.dev` ใน production · bucket `evt-ad-media` อยู่ในบัญชี Cloudflare ส่วนตัว (Ahanthrik@gmail.com) ช่วง dev — ย้ายไปบัญชีองค์กรก่อน production
 - CORS ของ R2: แก้ `infra/r2-cors.json` แล้ว `npx wrangler r2 bucket cors set evt-ad-media --file infra/r2-cors.json` (เพิ่มโดเมน Vercel หลัง AD-005)
 - ทุก route ที่แก้ข้อมูลต้องเรียก `audit()` (ส่ง `tx` ถ้าอยู่ใน transaction) · audit ไม่เก็บ IP / อีเมลที่พิมพ์ (เก็บ sha256) / รหัสผ่าน / key
+- **Login (AD-117):** ตั้ง `EVT_OFFICE_API_URL` = ใช้บัญชี EVT Staff Portal (ไม่มีรหัสผ่านในระบบนี้ · ต้องได้สิทธิ์ดูเมนู `/ad-content` ใน portal · admin ของ portal เป็น super_admin อัตโนมัติ · คนอื่นต้องเพิ่ม username ที่ `/users`) · ไม่ตั้ง = บัญชีอีเมลของระบบเอง (dev/test, test ส่วนใหญ่ใช้โหมดนี้)
 - บัญชีที่สร้าง/รีเซ็ตโดย super_admin (และจาก `create-admin`) ใช้รหัสชั่วคราว → API หลังบ้านตอบ 403 `password_change_required` และหน้าเว็บพาไป `/account/password` จนกว่าจะเปลี่ยนรหัส · route ใหม่ที่ต้องใช้ได้ระหว่างนั้นต้องตั้ง `allowMustChangePassword`
 - หน้าใหม่ในหลังบ้าน: วางใน `src/app/(admin)/` → เพิ่มใน `NAV` → เรียก `requireSection(href)` ต้นหน้า (ไม่มีสิทธิ์ = 404)
 
@@ -157,3 +159,4 @@ Test (`apps/web/tests/`, รันด้วย PGlite + migration จริง �
 | 2026-11-17 | Claude (กับ Ahanthrik) | AD-403 purge-media (migration `0003`) · AD-401 รายงาน PoP + CSV · AD-402 สถานะอุปกรณ์ + เตือนหน้าแรก · AD-207 ประกาศฉุกเฉินฝั่งหลังบ้าน + FCM (migration `0004`) · `pnpm test` 110 ข้อ · หัวข้อ 5.1 สรุปสัญญากับแอป | ไม่ได้แตะ evt-station-announcer (มีงานค้างไม่ commit บน branch `feature/provided-by-footer`) · เฟส 4 ต้องตัดสินใจเชิงธุรกิจก่อน |
 | 2026-11-17 | Claude (กับ Ahanthrik) | รีวิวโค้ดทั้งวัน (2 agent) แล้วแก้บั๊กที่ยืนยันได้: open redirect ด้วย `%09` ใน `?next=` · login lockout ถูกข้ามด้วยคำขอพร้อมกัน (ใช้ advisory lock) · โครงการเปิด "ต้องอนุมัติ" ทีหลังแล้วโฆษณาค้าง · สื่อของแคมเปญที่ถูกปฏิเสธถูกลบได้ · rollup ขึ้นกับ timezone ของ session · สร้างซ้ำพร้อมกันตอบ 500 → 409 · `pnpm test` 116 ข้อ | ยังไม่ได้ push (รอคำยืนยัน) · คิวที่เหลือติด infra (AD-003/005/006, token R2) / รีโปแอป / การตัดสินใจเฟส 4 |
 | 2026-11-17 | Claude (กับ Ahanthrik) | push 31 commit → CI บน GitHub ผ่าน · แยก branch `dev` · แอป Android ใช้รีโป `StationAnnouncer` (ไม่ใช่ evt-station-announcer) | งานแอปเฟส 2 เริ่มที่ AD-201 ใน StationAnnouncer |
+| 2026-11-17 | Claude (กับ Ahanthrik) | AD-116 theme ตาม evt-office · AD-006 sync ปรับให้ตรงสเปก StationAnnouncer (ป้ายไม่มีพิกัดไม่ล้มทั้งรอบ) · AD-117 login ด้วยบัญชี EVT Staff Portal (migration `0005`) + branch `feat/ad-content-login` ใน evt-office (ยังไม่ push) · `pnpm test` 127 ข้อ | evt-office: review/merge/deploy branch, รัน seed (เมนู EVT Ad Content), ให้สิทธิ์กลุ่ม, ตั้ง AD_CONTENT_URL · ระบบนี้: ตั้ง EVT_OFFICE_API_URL บน Vercel · ขอ Station API key แยก |

@@ -67,7 +67,7 @@ export function AdminShell({
   children,
 }: {
   items: Item[];
-  user: { displayName: string; roleLabel: string; isAdmin: boolean };
+  user: { displayName: string; roleLabel: string; isAdmin: boolean; canChangePassword: boolean };
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -147,15 +147,17 @@ export function AdminShell({
               <p className="truncate text-xs text-white/50">{user.roleLabel}</p>
             </div>
           </div>
-          <Link
-            href="/account/password"
-            onClick={close}
-            title={collapsed ? "เปลี่ยนรหัสผ่าน" : undefined}
-            className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-white/70 transition-all hover:bg-white/10 hover:text-white ${collapsed ? "lg:justify-center" : ""}`}
-          >
-            <FaKey size={14} className="flex-shrink-0" />
-            <span className={`whitespace-nowrap ${collapsed ? "lg:hidden" : ""}`}>เปลี่ยนรหัสผ่าน</span>
-          </Link>
+          {user.canChangePassword && (
+            <Link
+              href="/account/password"
+              onClick={close}
+              title={collapsed ? "เปลี่ยนรหัสผ่าน" : undefined}
+              className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm text-white/70 transition-all hover:bg-white/10 hover:text-white ${collapsed ? "lg:justify-center" : ""}`}
+            >
+              <FaKey size={14} className="flex-shrink-0" />
+              <span className={`whitespace-nowrap ${collapsed ? "lg:hidden" : ""}`}>เปลี่ยนรหัสผ่าน</span>
+            </Link>
+          )}
           <button
             type="button"
             onClick={logout}

@@ -8,6 +8,7 @@ import { USER_ROLES } from "@evt/ad-shared";
 import { audit } from "../audit";
 import { destroyUserSessions, requireAdmin, type AdminEnv } from "../auth";
 import { isUniqueViolation } from "../db-errors";
+import { evtOfficeEnabled } from "../evt-office";
 import { hashPassword, temporaryPassword } from "../password";
 import { listActiveProjects, listUsers } from "../users";
 
@@ -15,8 +16,10 @@ const s = schema;
 
 const projectCodesSchema = z.array(z.string().min(1).max(50)).max(100);
 
+// โหมดบัญชี evt-office: ระบุ username ของ EVT Staff Portal (ไม่มีรหัสในระบบนี้) · โหมดบัญชีระบบเอง: ระบุอีเมล (ได้รหัสชั่วคราว)
 const createSchema = z.object({
-  email: z.email().trim().toLowerCase().max(200),
+  email: z.email().trim().toLowerCase().max(200).optional(),
+  evtUsername: z.string().trim().toLowerCase().min(1).max(100).optional(),
   displayName: z.string().trim().min(1).max(100),
   role: z.enum(USER_ROLES),
   projectCodes: projectCodesSchema.default([]),
@@ -59,20 +62,32 @@ export const adminUserRoutes = new Hono<AdminEnv>()
     const parsed = createSchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues.slice(0, 5) }, 400);
     const b = parsed.data;
+    const evt = evtOfficeEnabled();
+    const ident = evt ? b.evtUsername : b.email;
+    if (!ident) return c.json({ error: "invalid_body", message: evt ? "กรุณาระบุชื่อผู้ใช้ EVT Staff Portal" : "กรุณาระบุอีเมล" }, 400);
+    const identCol = evt ? s.users.evtUsername : s.users.email;
+    const takenMsg = evt ? "ชื่อผู้ใช้นี้มีบัญชีอยู่แล้ว" : "อีเมลนี้มีบัญชีอยู่แล้ว";
     const db = getDb();
     const problem = await checkProjects(db, b.role, b.projectCodes);
     if (problem) return c.json({ error: "invalid_projects", message: problem }, 400);
-    const [taken] = await db.select({ id: s.users.id }).from(s.users).where(eq(s.users.email, b.email)).limit(1);
-    if (taken) return c.json({ error: "email_taken", message: "อีเมลนี้มีบัญชีอยู่แล้ว" }, 409);
+    const [taken] = await db.select({ id: s.users.id }).from(s.users).where(eq(identCol, ident)).limit(1);
+    if (taken) return c.json({ error: "email_taken", message: takenMsg }, 409);
 
-    const password = temporaryPassword();
-    const passwordHash = await hashPassword(password);
+    // บัญชี evt-office ไม่มีรหัสในระบบนี้ · บัญชีระบบเองได้รหัสชั่วคราว ต้องเปลี่ยนตอน login ครั้งแรก
+    const password = evt ? null : temporaryPassword();
+    const passwordHash = password ? await hashPassword(password) : null;
     const me = c.get("user");
     try {
       const id = await db.transaction(async (tx) => {
         const [u] = await tx
           .insert(s.users)
-          .values({ email: b.email, displayName: b.displayName, role: b.role, passwordHash, mustChangePassword: true })
+          .values({
+            ...(evt ? { evtUsername: ident } : { email: ident }),
+            displayName: b.displayName,
+            role: b.role,
+            passwordHash,
+            mustChangePassword: !evt,
+          })
           .returning({ id: s.users.id });
         if (b.role === "project_admin")
           await tx.insert(s.userProjects).values([...new Set(b.projectCodes)].map((projectCode) => ({ userId: u.id, projectCode })));
@@ -80,10 +95,10 @@ export const adminUserRoutes = new Hono<AdminEnv>()
         await audit({ userId: me.id, action: "create", entity: "user", entityId: u.id, detail: `role ${b.role}${projects}` }, tx);
         return u.id;
       });
-      return c.json({ id, temporaryPassword: password }, 201);
+      return c.json({ id, ...(password ? { temporaryPassword: password } : {}) }, 201);
     } catch (e) {
-      // สองคำขอสร้างอีเมลเดียวกันพร้อมกัน — ตัวที่สองชน unique
-      if (isUniqueViolation(e)) return c.json({ error: "email_taken", message: "อีเมลนี้มีบัญชีอยู่แล้ว" }, 409);
+      // สองคำขอสร้างบัญชีเดียวกันพร้อมกัน — ตัวที่สองชน unique
+      if (isUniqueViolation(e)) return c.json({ error: "email_taken", message: takenMsg }, 409);
       throw e;
     }
   })
@@ -140,6 +155,7 @@ export const adminUserRoutes = new Hono<AdminEnv>()
   .post("/:id/reset-password", async (c) => {
     const id = c.req.param("id");
     const me = c.get("user");
+    if (evtOfficeEnabled()) return c.json({ error: "managed_by_evt_office", message: "รหัสผ่านจัดการที่ EVT Staff Portal" }, 400);
     if (id === me.id) return c.json({ error: "cannot_change_self", message: "เปลี่ยนรหัสของตัวเองที่หน้าเปลี่ยนรหัสผ่าน" }, 400);
     const db = getDb();
     const password = temporaryPassword();
