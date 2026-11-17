@@ -27,13 +27,13 @@
 | AD-101 | จัดการผู้ใช้ + ผูก project_admin กับโครงการ | M | AD-008 | รอเริ่ม | |
 | AD-102 | หน้าโครงการ (อ่านจาก `project_refs`) + ตั้งค่า: หมวดที่ห้าม, ต้องอนุมัติโฆษณา, สัดส่วนคอนเทนต์โครงการ | M | AD-101 | รอเริ่ม | |
 | AD-103 | คลังสื่อ: อัปโหลดตรงเข้า R2 (presigned PUT) + คำนวณ sha256 ใน browser + `complete` | L | AD-008 | รอเริ่ม | API มีแล้ว · เพิ่ม HeadObject ตรวจขนาดจริง (TODO ใน `admin-media.ts`) |
-| AD-104 | ตรวจสเปกไฟล์ใน browser (ความยาว/ความละเอียดจาก `<video>`/`<audio>` metadata) | M | AD-103, D-5 | รอตัดสินใจ | รอสเปกจอจริง |
+| AD-104 | ตรวจสเปกไฟล์ใน browser (ความยาว/ความละเอียดจาก `<video>`/`<audio>` metadata) | M | AD-103, D-5 | รอเริ่ม | D-5: ยาวสูงสุด 30 s · 1920×1080 แนวนอน |
 | AD-105 | ผู้ลงโฆษณา (ชื่อองค์กรเท่านั้น) | S | AD-008 | รอเริ่ม | ไม่เก็บข้อมูลผู้ติดต่อ (PDPA) |
 | AD-106 | แคมเปญ CRUD: ประเภท, หมวด, ช่วงวันที่, ช่วงเวลา/วันในสัปดาห์, จำกัดรอบต่อชั่วโมง | L | AD-102, AD-105 | รอเริ่ม | project_admin สร้างได้เฉพาะ `project_pr` ของโครงการตัวเอง |
 | AD-107 | Creative ต่อช่องทาง (announcer_audio / announcer_screen / smart_sign) + ข้อความวิ่ง | M | AD-103, AD-106 | รอเริ่ม | |
 | AD-108 | Target: โครงการ → สาย → ป้าย → อุปกรณ์ (เลือกจาก refs) | M | AD-106 | รอเริ่ม | |
-| AD-109 | Workflow สถานะ draft → review → approved / rejected, paused, ended | M | AD-106, D-8 | รอตัดสินใจ | |
-| AD-110 | กล่องอนุมัติของ project_admin (โฆษณา network_ad ที่ target โครงการตัวเอง) | M | AD-109, D-4 | รอตัดสินใจ | |
+| AD-109 | Workflow สถานะ draft → review → approved / rejected, paused, ended | M | AD-106, D-8 | รอเริ่ม | D-8: ผู้อนุมัติ = role ใหม่ `ad_approver` → เพิ่มใน `USER_ROLES` + enum `user_role` + migration |
+| AD-110 | กล่องอนุมัติของ project_admin (โฆษณา network_ad ที่ target โครงการตัวเอง) | M | AD-109, D-4 | รอเริ่ม | D-4: ค่าเริ่มต้น "ต้องอนุมัติ" = เปิด |
 | AD-111 | ลงทะเบียนอุปกรณ์ + ออก device key (แสดงครั้งเดียว) + หมุน key | M | AD-102 | รอเริ่ม | |
 | AD-112 | หน้า "ดูตัวอย่าง manifest" ของอุปกรณ์ (เรียก `buildManifest`) | S | AD-111 | รอเริ่ม | ใช้ตรวจกฎก่อนส่งจริง |
 | AD-113 | ปิดช่อง: `GET /device/media/:id` ต้องเป็นสื่อที่อยู่ใน manifest ของอุปกรณ์นั้น | S | — | รอเริ่ม | TODO ใน `routes/device.ts` |
@@ -54,7 +54,7 @@
 | AD-206 | แอป: บันทึก play log ลง Room + ส่งเป็นชุด (สูงสุด 500/ชุด) | M | AD-204 | รอเริ่ม | |
 | AD-207 | ประกาศฉุกเฉิน: หน้าส่งในหลังบ้าน + FCM จาก API + แอปรับแล้วเล่นทันที | M | AD-201 | รอเริ่ม | `PUT /device/fcm-token` มีแล้ว |
 | AD-208 | ทดสอบภาคสนาม 1 คัน 1 วันเต็ม | S | AD-205, AD-206 | รอเริ่ม | = M2 |
-| AD-301 | Player จอป้าย (Android kiosk หรือ PWA) | L | D-2 | รอตัดสินใจ | ใช้ module player ร่วมกับ AD-204 ถ้าเป็น Android |
+| AD-301 | Player จอป้าย (Android kiosk หรือ PWA) | L | D-2, AD-204 | รอเริ่ม | D-2: Android box → ใช้ module player ร่วมกับ AD-204 |
 
 ## เฟส 3 — นำร่อง (เป้าหมาย 20 ก.พ. 2027)
 
@@ -63,8 +63,8 @@
 | AD-401 | รายงาน PoP: ต่อแคมเปญ/โครงการ/อุปกรณ์/วัน + export CSV | M | AD-206 | รอเริ่ม | อ่านจาก `play_daily` |
 | AD-402 | หน้าสถานะอุปกรณ์ (last seen, เวอร์ชันแอป, manifest ETag) + แจ้งเตือนเมื่อเงียบเกิน N ชม. | M | AD-202 | รอเริ่ม | |
 | AD-403 | ลบ object ใน R2 ของสื่อที่ถูกลบ/หมดอายุ (cron) | S | AD-103 | รอเริ่ม | ใช้ `mediaInUse()` |
-| AD-404 | ติดตั้งโครงการนำร่อง + อบรม project_admin | M | D-3 | รอตัดสินใจ | |
-| AD-405 | ขึ้น production: Vercel Pro, Supabase แผนที่มี backup, DPA/RoPA, MFA | M | D-7, O-3 | รอตัดสินใจ | = M4 |
+| AD-404 | ติดตั้งโครงการนำร่อง + อบรม project_admin | M | D-3 | รอตัดสินใจ | ปีแรก 1 โครงการ 25 อุปกรณ์ (D-1) · รอชื่อโครงการ |
+| AD-405 | ขึ้น production: Vercel/Supabase ตาม D-7, backup ผ่าน evt-office-db-sync, DPA/RoPA, MFA | M | D-7, O-3 | รอเริ่ม | = M4 · D-7: แผนฟรีทั้งคู่ — ⚠ Hobby ห้ามใช้เชิงพาณิชย์ (O-1) |
 
 ## เฟส 4 — ขยาย (ไตรมาส 2/2027)
 

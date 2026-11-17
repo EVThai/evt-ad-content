@@ -39,8 +39,8 @@
 
 | # | งาน | สถานะ | หมายเหตุ |
 |---|---|---|---|
-| O-1 | Vercel Pro ก่อนใช้งานเชิงพาณิชย์ | รอตัดสินใจ | Hobby ห้ามใช้เชิงพาณิชย์ · Pro ใช้ Vercel Cron ได้ |
-| O-2 | Supabase แผนฟรีไม่มี backup อัตโนมัติ | รอตัดสินใจ | ทางเลือก: แผน Pro หรือเพิ่มเข้า evt-office-db-sync |
+| O-1 | Vercel Pro ก่อนใช้งานเชิงพาณิชย์ | ⚠ เสี่ยง | D-7 เลือก Hobby (ฟรี) · เงื่อนไข Hobby ห้ามใช้เชิงพาณิชย์ — ควรทบทวนก่อน M4 · cron ใช้ `cron.sql` (pg_cron) แทน Vercel Cron |
+| O-2 | Supabase แผนฟรีไม่มี backup อัตโนมัติ | รอเริ่ม | D-7: ใช้แผนฟรี + เพิ่มเข้า evt-office-db-sync |
 | O-3 | DPA กับ Supabase / Vercel / Cloudflare + DPO อนุมัติโอนข้อมูลไปสิงคโปร์ + RoPA | รอเริ่ม | ต้องเสร็จก่อน M4 · ข้อมูลส่วนบุคคลในระบบ = บัญชีผู้ใช้หลังบ้านเท่านั้น |
 | O-4 | เปิด MFA ทุกบัญชี Supabase / Vercel / Cloudflare | รอเริ่ม | |
 | O-5 | ตั้ง billing alert ของ Cloudflare R2 | รอเริ่ม | Free Tier: 10 GB-month, Class A 1M, Class B 10M ต่อเดือน, egress ฟรี |

@@ -95,3 +95,4 @@ Smoke test ที่ใช้ตรวจ `buildManifest` (รันด้วย
 |---|---|---|---|
 | 2026-11-17 | Claude (กับ Ahanthrik) | concept, เลือก stack, scaffold รีโป, roadmap/plan/คิวงาน/hand-off | เริ่ม AD-002 → AD-007 |
 | 2026-11-17 | Claude (กับ Ahanthrik) | AD-002: merge commit README ของ GitHub (ประวัติไม่เชื่อมกัน) แล้ว push `main` | AD-003 (Supabase) / AD-004 (R2) |
+| 2026-11-17 | Claude (กับ Ahanthrik) | บันทึกการตัดสินใจ D-1, D-2, D-4, D-5 (บางส่วน), D-7, D-8 ใน PROJECT-PLAN · ปลด AD-104/109/110/301/405 เป็นรอเริ่ม | ค้าง D-3 (ชื่อโครงการนำร่อง), D-6 · ⚠ O-1 Vercel Hobby ห้ามใช้เชิงพาณิชย์ |
