@@ -6,8 +6,8 @@
 
 - มีโครงรีโปครบ: schema 20 ตาราง + migration `packages/db/drizzle/0000_init.sql`, API อุปกรณ์, API อัปโหลดสื่อ, cron, ตรรกะ manifest
 - ผ่าน `pnpm check-types` และ `next build` แล้ว · ตรรกะ manifest ผ่าน smoke test (หัวข้อ 6)
-- Git: remote `origin` = https://github.com/ahanthrik/evt-ad-content (branch `main`) — ยังไม่ได้ push (AD-002)
-- **ยังไม่มี:** Supabase/Vercel/R2 จริง, หน้า login และหน้าหลังบ้าน (มีหน้าแรกชั่วคราว) — เริ่มที่ AD-002
+- Git: remote `origin` = https://github.com/ahanthrik/evt-ad-content (branch `main`) — push แล้ว
+- **ยังไม่มี:** Supabase/Vercel/R2 จริง, หน้า login และหน้าหลังบ้าน (มีหน้าแรกชั่วคราว) — เริ่มที่ AD-003 / AD-004
 
 ## 2. เริ่มต้นบนเครื่อง
 
@@ -94,3 +94,4 @@ Smoke test ที่ใช้ตรวจ `buildManifest` (รันด้วย
 | วันที่ | ใคร | ทำอะไร | ส่งต่อ |
 |---|---|---|---|
 | 2026-11-17 | Claude (กับ Ahanthrik) | concept, เลือก stack, scaffold รีโป, roadmap/plan/คิวงาน/hand-off | เริ่ม AD-002 → AD-007 |
+| 2026-11-17 | Claude (กับ Ahanthrik) | AD-002: merge commit README ของ GitHub (ประวัติไม่เชื่อมกัน) แล้ว push `main` | AD-003 (Supabase) / AD-004 (R2) |
