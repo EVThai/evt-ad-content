@@ -4,18 +4,14 @@ import { and, desc, eq, isNull } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { getDb, schema } from "@evt/ad-db";
-import { MEDIA_KINDS } from "@evt/ad-shared";
+import { MEDIA_KINDS, MEDIA_LIMITS, mediaSpecProblems } from "@evt/ad-shared";
 import { audit } from "../audit";
 import { requireAdmin, type AdminEnv, type SessionUser } from "../auth";
 import { mediaInUse } from "../manifest";
 import { storage } from "../r2";
 
-/** สเปกไฟล์ที่รับ (D-5: ขนาดสูงสุดยังเป็นค่าชั่วคราว) */
-export const MEDIA_LIMITS = {
-  video: { mimes: ["video/mp4"], maxBytes: 200 * 1024 * 1024 },
-  image: { mimes: ["image/jpeg", "image/png", "image/webp"], maxBytes: 10 * 1024 * 1024 },
-  audio: { mimes: ["audio/mpeg", "audio/aac", "audio/mp4"], maxBytes: 20 * 1024 * 1024 },
-} as const;
+/** สเปกไฟล์อยู่ที่ packages/shared/src/media-spec.ts (ใช้ร่วมกับ browser) */
+export { MEDIA_LIMITS };
 
 const requestSchema = z.object({
   kind: z.enum(MEDIA_KINDS),
@@ -98,6 +94,9 @@ export const adminMediaRoutes = new Hono<AdminEnv>()
     const limit = MEDIA_LIMITS[b.kind];
     if (!(limit.mimes as readonly string[]).includes(b.mime)) return c.json({ error: "unsupported_type" }, 400);
     if (b.bytes > limit.maxBytes) return c.json({ error: "file_too_large", maxBytes: limit.maxBytes }, 400);
+    // ความยาว/ความละเอียดอ่านจาก browser — ตรวจซ้ำที่นี่ตามสเปก D-5
+    const problems = mediaSpecProblems(b.kind, { durationMs: b.durationMs ?? null, width: b.width ?? null, height: b.height ?? null });
+    if (problems.length) return c.json({ error: "spec_mismatch", message: problems.join(" · "), problems }, 400);
 
     const id = randomUUID();
     const now = new Date();

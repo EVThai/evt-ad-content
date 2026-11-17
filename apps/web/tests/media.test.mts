@@ -41,6 +41,9 @@ const keyOf = async (id: string) => (await db.select().from(s.mediaAssets).where
 test("ขอ URL: ชนิดไม่รองรับ / ใหญ่เกิน → 400 · ถูกต้อง → presigned PUT", async () => {
   assert.equal((await api("/api/admin/media/upload-url", "POST", sales, { ...video, mime: "video/avi" })).body.error, "unsupported_type");
   assert.equal((await api("/api/admin/media/upload-url", "POST", sales, { ...video, bytes: 300 * 1024 * 1024 })).body.error, "file_too_large");
+  const spec = await api("/api/admin/media/upload-url", "POST", sales, { ...video, durationMs: 45_000, width: 1080, height: 1920 });
+  assert.equal(spec.body.error, "spec_mismatch");
+  assert.equal(spec.body.problems.length, 2);
   const r = await api("/api/admin/media/upload-url", "POST", sales, video);
   assert.equal(r.status, 200);
   assert.match(r.body.uploadUrl, /X-Amz-Signature=/);

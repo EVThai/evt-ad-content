@@ -4,11 +4,10 @@
 // ไฟล์ไม่ผ่านเซิร์ฟเวอร์ของเรา (Vercel รับ body ได้ราว 4.5 MB)
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import type { MediaKind } from "@evt/ad-shared";
-import type { MEDIA_LIMITS, MediaListItem } from "@/server/routes/admin-media";
+import { MEDIA_SPEC, mediaSpecProblems, type MEDIA_LIMITS, type MediaKind, type MediaMeta as Meta } from "@evt/ad-shared";
+import type { MediaListItem } from "@/server/routes/admin-media";
 
 type Limits = typeof MEDIA_LIMITS;
-type Meta = { durationMs: number | null; width: number | null; height: number | null };
 
 const KIND_LABELS: Record<MediaKind, string> = { video: "วิดีโอ", image: "ภาพ", audio: "เสียง" };
 const btn = "rounded-md border border-slate-300 px-3 py-1 text-sm hover:bg-slate-50 disabled:opacity-60";
@@ -94,7 +93,12 @@ export function MediaManager({ media, limits }: { media: MediaListItem[]; limits
     setBusy(true);
     try {
       setStatus("กำลังอ่านไฟล์…");
-      const [meta, sha256] = await Promise.all([readMeta(file, kind), sha256Hex(file)]);
+      const meta = await readMeta(file, kind);
+      // ตรวจสเปก (D-5) ก่อนเสียเวลาคำนวณ sha256/อัปโหลด — API ตรวจซ้ำอีกชั้น
+      const problems = mediaSpecProblems(kind, meta);
+      if (problems.length) throw new Error(problems.join(" · "));
+      setStatus("กำลังคำนวณ checksum…");
+      const sha256 = await sha256Hex(file);
       setStatus("กำลังขอสิทธิ์อัปโหลด…");
       const up = await postJson<{ mediaId: string; uploadUrl: string; headers: Record<string, string> }>("/api/admin/media/upload-url", {
         kind,
@@ -148,6 +152,10 @@ export function MediaManager({ media, limits }: { media: MediaListItem[]; limits
         />
         <p className="mt-2 text-xs text-slate-500">
           {(Object.keys(limits) as MediaKind[]).map((k) => `${KIND_LABELS[k]} ≤ ${formatBytes(limits[k].maxBytes)}`).join(" · ")}
+        </p>
+        <p className="mt-1 text-xs text-slate-500">
+          วิดีโอ/เสียงยาวไม่เกิน {MEDIA_SPEC.maxDurationMs / 1000} วินาที · วิดีโอ/ภาพแนวนอน 16:9 ระหว่าง {MEDIA_SPEC.minWidth}×
+          {Math.round((MEDIA_SPEC.minWidth * MEDIA_SPEC.screen.height) / MEDIA_SPEC.screen.width)} ถึง {MEDIA_SPEC.screen.width}×{MEDIA_SPEC.screen.height} · วิดีโอ H.264
         </p>
         {status && (
           <p role="status" className="mt-2 text-sm text-slate-700">

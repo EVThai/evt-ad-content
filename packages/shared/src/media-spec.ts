@@ -1,0 +1,43 @@
+// สเปกไฟล์สื่อ (D-5) — ใช้ตรวจทั้งใน browser ก่อนอัปโหลด และที่ API ตอนขอ URL
+// ตัดสินแล้ว: ยาวไม่เกิน 30 s · จอ 1920×1080 แนวนอน · ยังรอ: ขนาดไฟล์สูงสุด (ใช้ค่าด้านล่างไปก่อน), ระดับเสียง (AD-502)
+import type { MediaKind } from "./enums";
+
+export const MEDIA_LIMITS = {
+  video: { mimes: ["video/mp4"], maxBytes: 200 * 1024 * 1024 },
+  image: { mimes: ["image/jpeg", "image/png", "image/webp"], maxBytes: 10 * 1024 * 1024 },
+  audio: { mimes: ["audio/mpeg", "audio/aac", "audio/mp4"], maxBytes: 20 * 1024 * 1024 },
+} as const satisfies Record<MediaKind, { mimes: readonly string[]; maxBytes: number }>;
+
+export const MEDIA_SPEC = {
+  /** ความยาวสูงสุดของวิดีโอ/เสียง (ms) */
+  maxDurationMs: 30_000,
+  /** จอเป้าหมาย — แนวนอน 16:9 */
+  screen: { width: 1920, height: 1080 },
+  /** ความละเอียดต่ำสุดที่ยอมรับ (ขยายขึ้นจอแล้วยังดูได้) */
+  minWidth: 1280,
+  /** ยอมให้สัดส่วนคลาดจาก 16:9 ได้เท่านี้ (เช่น 1920×1088 จาก encoder) */
+  aspectTolerance: 0.01,
+} as const;
+
+export type MediaMeta = { durationMs: number | null; width: number | null; height: number | null };
+
+/** ข้อความภาษาไทยของทุกข้อที่ไม่ผ่าน · [] = ผ่าน */
+export function mediaSpecProblems(kind: MediaKind, m: MediaMeta): string[] {
+  const out: string[] = [];
+  const { maxDurationMs, screen, minWidth, aspectTolerance } = MEDIA_SPEC;
+  if (kind === "video" || kind === "audio") {
+    if (m.durationMs == null) out.push("อ่านความยาวไฟล์ไม่ได้ — ตรวจว่าไฟล์เปิดเล่นได้ (วิดีโอควรเป็น H.264, เสียงเป็น MP3/AAC)");
+    else if (m.durationMs > maxDurationMs) out.push(`ยาวเกิน ${maxDurationMs / 1000} วินาที (ไฟล์นี้ ${(m.durationMs / 1000).toFixed(1)} วินาที)`);
+  }
+  if (kind === "video" || kind === "image") {
+    if (m.width == null || m.height == null) out.push("อ่านความละเอียดไม่ได้ — ตรวจว่าไฟล์เปิดได้ (วิดีโอควรเป็น H.264)");
+    else {
+      const want = screen.width / screen.height;
+      if (m.width <= m.height || Math.abs(m.width / m.height - want) / want > aspectTolerance)
+        out.push(`ต้องเป็นแนวนอน 16:9 (ไฟล์นี้ ${m.width}×${m.height})`);
+      else if (m.width > screen.width) out.push(`ความละเอียดเกิน ${screen.width}×${screen.height} (ไฟล์นี้ ${m.width}×${m.height})`);
+      else if (m.width < minWidth) out.push(`ความละเอียดต่ำเกินไป — อย่างน้อย ${minWidth}×${Math.round(minWidth / want)} (ไฟล์นี้ ${m.width}×${m.height})`);
+    }
+  }
+  return out;
+}
