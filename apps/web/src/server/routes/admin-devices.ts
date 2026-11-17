@@ -8,6 +8,7 @@ import { DEVICE_TYPES } from "@evt/ad-shared";
 import { audit } from "../audit";
 import { canAccessProject, requireAdmin, type AdminEnv, type SessionUser } from "../auth";
 import { randomToken, sha256Hex } from "../crypto";
+import { buildManifest } from "../manifest";
 
 const s = schema;
 type Db = ReturnType<typeof getDb>;
@@ -83,6 +84,21 @@ async function findDevice(u: SessionUser, id: string, db: Db) {
   return d && canAccessProject(u, d.projectCode) ? d : null;
 }
 
+/** manifest ที่อุปกรณ์จะได้ + ชื่อแคมเปญ (manifest จริงมีแค่ id) */
+export async function previewManifest(d: typeof s.devices.$inferSelect, at?: string) {
+  const db = getDb();
+  const when = at ? new Date(`${at}T12:00:00+07:00`) : new Date();
+  const { manifest, etag } = await buildManifest(db, d, when);
+  const ids = [...new Set(manifest.items.map((i) => i.campaignId))];
+  const names = ids.length
+    ? new Map((await db.select({ id: s.campaigns.id, name: s.campaigns.name }).from(s.campaigns).where(inArray(s.campaigns.id, ids))).map((r) => [r.id, r.name]))
+    : new Map<string, string>();
+  return { at: when.toISOString(), etag, manifest, campaignNames: Object.fromEntries(names) };
+}
+
+/** อุปกรณ์ตาม id ที่ผู้ใช้เข้าถึงได้ — ใช้ในหน้า Next ด้วย */
+export const getDevice = (u: SessionUser, id: string) => findDevice(u, id, getDb());
+
 /** device key ใหม่: 32 byte สุ่ม (base64url) — คืนตัว key ให้ผู้ใช้ครั้งเดียว เก็บแค่ hash */
 function newKey() {
   const key = randomToken(32);
@@ -151,6 +167,17 @@ export const adminDeviceRoutes = new Hono<AdminEnv>()
     ].filter(Boolean);
     if (changes.length) await audit({ userId: me.id, action: "update", entity: "device", entityId: d.id, detail: `${d.code} · ${changes.join(" · ")}` });
     return c.json({ ok: true });
+  })
+
+  // ดูตัวอย่าง manifest (AD-112) — ใช้ตรวจกฎก่อนส่งจริง · ?at=YYYY-MM-DD = ดู ณ 12:00 ของวันนั้น (เวลาไทย) · ไม่แตะ last_seen
+  .get("/:id/manifest", async (c) => {
+    const me = c.get("user");
+    const db = getDb();
+    const d = await findDevice(me, c.req.param("id"), db);
+    if (!d) return c.json({ error: "not_found" }, 404);
+    const at = c.req.query("at");
+    if (at && !/^\d{4}-\d{2}-\d{2}$/.test(at)) return c.json({ error: "invalid_at" }, 400);
+    return c.json(await previewManifest(d, at));
   })
 
   // หมุน key: key เดิมใช้ไม่ได้ทันที — ต้องใส่ key ใหม่ในแอปบนเครื่อง

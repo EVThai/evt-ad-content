@@ -71,6 +71,25 @@ test("หมุน key: key เดิมใช้ไม่ได้ทันท�
   assert.ok(!JSON.stringify(logs).includes(key));
 });
 
+test("ดูตัวอย่าง manifest (AD-112): ตรงกับที่เครื่องได้ · ดูวันในอนาคตได้ · ไม่อัปเดต last_seen · โครงการอื่น 404", async () => {
+  const [m] = await db.insert(s.mediaAssets).values({ r2Key: "k", kind: "video", mime: "video/mp4", originalName: "a", bytes: 1, sha256: "a".repeat(64) }).returning();
+  const [c] = await db.insert(s.campaigns).values({ name: "ปีใหม่", kind: "system", status: "approved", startsAt: new Date("2026-12-31T17:00:00Z") }).returning();
+  await db.insert(s.campaignTargets).values({ campaignId: c.id, projectCode: "CU" });
+  await db.insert(s.creatives).values({ campaignId: c.id, channel: "smart_sign", mediaId: m.id });
+  await db.update(s.devices).set({ lastSeenAt: null }).where(eq(s.devices.id, deviceId));
+  const now = await api(`/api/admin/devices/${deviceId}/manifest`, "GET", C.pa);
+  assert.equal(now.body.manifest.items.length, 0);
+  const future = await api(`/api/admin/devices/${deviceId}/manifest?at=2027-01-01`, "GET", C.pa);
+  assert.equal(future.body.manifest.items.length, 1);
+  assert.equal(future.body.campaignNames[c.id], "ปีใหม่");
+  const [row] = await db.select().from(s.devices).where(eq(s.devices.id, deviceId));
+  assert.equal(row.lastSeenAt, null);
+  assert.equal((await manifest(key)).headers.get("etag"), now.body.etag);
+  const ku = (await api("/api/admin/devices", "GET", C.root)).body.devices.find((d: any) => d.code === "ANN-KU-01");
+  assert.equal((await api(`/api/admin/devices/${ku.id}/manifest`, "GET", C.pa)).status, 404);
+  assert.equal((await api(`/api/admin/devices/${deviceId}/manifest?at=tomorrow`, "GET", C.pa)).status, 400);
+});
+
 test("ปิดใช้ → API อุปกรณ์ตอบ 401 · เปิดกลับใช้ได้ · จอป้ายเอาป้ายออกไม่ได้", async () => {
   await api(`/api/admin/devices/${deviceId}`, "PATCH", C.pa, { active: false });
   assert.equal((await manifest(key)).status, 401);
