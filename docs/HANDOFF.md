@@ -76,7 +76,8 @@ pnpm --filter @evt/ad-db create-admin
 - เวลาในวัน (`daily_start/end`) เป็นเวลาไทย · timestamp เก็บ timestamptz · รายงานรายวันตัดวันตาม Asia/Bangkok
 - แก้ schema: แก้ `schema.ts` → `pnpm db:generate` → ตรวจ SQL → `pnpm db:migrate`
 - PDPA: ไม่เก็บข้อมูลผู้โดยสาร พิกัดดิบ หรือผู้ติดต่อของผู้ลงโฆษณา · ค่า secret ใส่ Vercel แบบ Sensitive เท่านั้น
-- R2: bucket private เสมอ · ห้ามใช้ `r2.dev` ใน production
+- R2: bucket private เสมอ · ห้ามใช้ `r2.dev` ใน production · bucket `evt-ad-media` อยู่ในบัญชี Cloudflare ส่วนตัว (Ahanthrik@gmail.com) ช่วง dev — ย้ายไปบัญชีองค์กรก่อน production
+- CORS ของ R2: แก้ `infra/r2-cors.json` แล้ว `npx wrangler r2 bucket cors set evt-ad-media --file infra/r2-cors.json` (เพิ่มโดเมน Vercel หลัง AD-005)
 - ทุก route ที่แก้ข้อมูลต้องเรียก `audit()` (ส่ง `tx` ถ้าอยู่ใน transaction) · audit ไม่เก็บ IP / อีเมลที่พิมพ์ (เก็บ sha256) / รหัสผ่าน / key
 - หน้าใหม่ในหลังบ้าน: วางใน `src/app/(admin)/` → เพิ่มใน `NAV` → เรียก `requireSection(href)` ต้นหน้า (ไม่มีสิทธิ์ = 404)
 
