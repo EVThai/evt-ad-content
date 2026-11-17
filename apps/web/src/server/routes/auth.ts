@@ -94,19 +94,26 @@ async function evtVerify(tx: Tx, username: string, password: string, otp?: strin
     await evtOffice.logout(login.token);
   }
   const evtUsername = me.username.toLowerCase();
-  if (!me.canUseAdContent)
-    return { ok: false, why: "ไม่มีสิทธิ์เมนู EVT Ad Content", status: 403, error: "no_access", message: "บัญชีนี้ยังไม่ได้รับสิทธิ์ใช้ EVT Ad Content — ขอสิทธิ์เมนู \"EVT Ad Content\" จากผู้ดูแล EVT Staff Portal" };
+  if (!me.role)
+    return {
+      ok: false,
+      why: "ไม่มีสิทธิ์เมนู EVT Ad Content",
+      status: 403,
+      error: "no_access",
+      message: "บัญชีนี้ยังไม่ได้รับบทบาทใน EVT Ad Content — ขอสิทธิ์เมนูย่อยของ \"EVT Ad Content\" (ฝ่ายขาย / ผู้อนุมัติแคมเปญ / ผู้ดูแลโครงการ / ผู้ดูแลระบบ) จากผู้ดูแล EVT Staff Portal",
+    };
 
+  // บทบาทมาจาก evt-office ทุกครั้งที่ login (AD-119) — ไม่ต้องลงทะเบียนผู้ใช้ในระบบนี้ก่อน · โครงการของผู้ดูแลโครงการกำหนดที่หน้าโครงการ
   let [user] = await tx.select().from(schema.users).where(eq(schema.users.evtUsername, evtUsername)).limit(1);
   if (!user) {
-    // ผู้ดูแลระบบของ evt-office ได้สิทธิ์ super_admin อัตโนมัติ · คนอื่นต้องให้ super_admin เพิ่มบทบาทที่หน้า /users ก่อน
-    if (me.role !== "admin")
-      return { ok: false, why: "ยังไม่ได้กำหนดบทบาท", status: 403, error: "not_registered", message: "ได้รับสิทธิ์จาก EVT Staff Portal แล้ว แต่ยังไม่ได้กำหนดบทบาทในระบบนี้ — ติดต่อผู้ดูแลระบบ EVT Ad Content" };
-    [user] = await tx.insert(schema.users).values({ evtUsername, displayName: me.displayName, role: "super_admin" }).returning();
-    await audit({ userId: user.id, action: "create", entity: "user", entityId: user.id, detail: "super_admin อัตโนมัติจากผู้ดูแลระบบ evt-office" }, tx);
+    [user] = await tx.insert(schema.users).values({ evtUsername, displayName: me.displayName, role: me.role }).returning();
+    await audit({ userId: user.id, action: "create", entity: "user", entityId: user.id, detail: `บัญชีจาก evt-office · role ${me.role}` }, tx);
+  } else if (user.role !== me.role || user.displayName !== me.displayName) {
+    if (user.role !== me.role)
+      await audit({ userId: user.id, action: "update", entity: "user", entityId: user.id, detail: `role ${user.role} → ${me.role} (ตามสิทธิ์ใน evt-office)` }, tx);
+    await tx.update(schema.users).set({ role: me.role, displayName: me.displayName }).where(eq(schema.users.id, user.id));
   }
   if (!user.active) return { ok: false, userId: user.id, why: "บัญชีถูกปิดในระบบนี้", status: 403, error: "account_disabled", message: "บัญชีนี้ถูกปิดใช้ในระบบ EVT Ad Content" };
-  if (user.displayName !== me.displayName) await tx.update(schema.users).set({ displayName: me.displayName }).where(eq(schema.users.id, user.id));
   return { ok: true, userId: user.id, mustChangePassword: false };
 }
 

@@ -12,7 +12,7 @@ export default async function ProjectsPage() {
       <p className="mt-0.5 text-sm text-gray-500">{item.desc}</p>
       <p className="mt-1 mb-6 text-sm text-gray-500">ชื่อโครงการ สาย และป้าย ดึงจากระบบโครงการเดินรถ — แก้ที่ evt-fleet-mangement</p>
       <SyncButton lastSync={lastSync?.toISOString() ?? null} canSync={user.role === "super_admin"} />
-      <ProjectsManager projects={projects} categories={categories.map((c) => ({ code: c.code, name: c.nameTh }))} />
+      <ProjectsManager projects={projects} categories={categories.map((c) => ({ code: c.code, name: c.nameTh }))} canManageAdmins={user.role === "super_admin"} />
     </div>
   );
 }

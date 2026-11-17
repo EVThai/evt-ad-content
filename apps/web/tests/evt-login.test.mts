@@ -1,4 +1,4 @@
-// login ด้วยบัญชี evt-office (AD-117) — stub evtOffice (ไม่ต่อ portal จริง)
+// login ด้วยบัญชี evt-office (AD-117) + บทบาทจากเมนูย่อยใน evt-office (AD-119) — stub evtOffice (ไม่ต่อ portal จริง)
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { eq } from "drizzle-orm";
@@ -7,15 +7,15 @@ import { createTestDb, s } from "./helpers/db.mts";
 const db = await createTestDb();
 process.env.EVT_OFFICE_API_URL = "https://api.evt.test";
 const { app } = await import("../src/server/app");
-const { evtOffice } = await import("../src/server/evt-office");
+const { evtOffice, roleFromEvtOffice } = await import("../src/server/evt-office");
 
-// บัญชีจำลองใน evt-office: รหัสผ่าน "pw-<username>" · totp = ต้องส่ง OTP 123456
-const ACCOUNTS: Record<string, { displayName: string; role: string; adContent: boolean; totp?: boolean }> = {
-  boss: { displayName: "Boss Admin", role: "admin", adContent: true },
-  somchai: { displayName: "สมชาย ใจดี", role: "user", adContent: true },
-  noaccess: { displayName: "No Access", role: "user", adContent: false },
-  stranger: { displayName: "Stranger", role: "user", adContent: true },
-  secure: { displayName: "Secure User", role: "user", adContent: true, totp: true },
+// บัญชีจำลองใน evt-office: รหัสผ่าน "pw-<username>" · menus = เมนูย่อย EVT Ad Content ที่มีสิทธิ์ดู · totp = ต้องส่ง OTP 123456
+const ACCOUNTS: Record<string, { displayName: string; role: string; menus: string[]; totp?: boolean }> = {
+  boss: { displayName: "Boss Admin", role: "admin", menus: [] },
+  somchai: { displayName: "สมชาย ใจดี", role: "user", menus: ["adContentProjectAdmin"] },
+  noaccess: { displayName: "No Access", role: "user", menus: ["adContent"] },
+  stranger: { displayName: "Stranger", role: "user", menus: ["adContentSales"] },
+  secure: { displayName: "Secure User", role: "user", menus: ["adContentSales"], totp: true },
 };
 let down = false;
 const live = new Set<string>();
@@ -32,7 +32,8 @@ evtOffice.login = async (username, password, otp) => {
 evtOffice.me = async (token) => {
   const username = token.split("-")[1];
   const a = ACCOUNTS[username];
-  return { username: username.toUpperCase(), displayName: a.displayName, role: a.role, canUseAdContent: a.adContent };
+  const features = Object.fromEntries(a.menus.map((m) => [m, { view: true }]));
+  return { username: username.toUpperCase(), displayName: a.displayName, role: roleFromEvtOffice(a.role, features) };
 };
 evtOffice.logout = async (token) => {
   live.delete(token);
@@ -53,7 +54,7 @@ test("โหมด evt-office: /api/auth/mode บอกหน้า login", asyn
   assert.deepEqual(await (await app.request("/api/auth/mode")).json(), { mode: "evt-office" });
 });
 
-test("ไม่มีสิทธิ์เมนู EVT Ad Content → 403 no_access · token ของ evt-office ถูกคืนทันที", async () => {
+test("มีแค่เมนูเปิดระบบ ไม่มีเมนูบทบาท → 403 no_access · token ของ evt-office ถูกคืนทันที", async () => {
   const r = await login({ username: "noaccess", password: "pw-noaccess" });
   assert.equal(r.status, 403);
   assert.equal(r.body.error, "no_access");
@@ -70,12 +71,9 @@ test("ผู้ดูแลระบบ evt-office → super_admin อัตโ�
   assert.equal(live.size, 0, "ไม่เก็บ token ของ evt-office");
 });
 
-test("มีสิทธิ์แต่ยังไม่ได้กำหนดบทบาท → 403 not_registered · super_admin เพิ่มด้วย username แล้วเข้าได้ตาม role", async () => {
-  assert.equal((await login({ username: "somchai", password: "pw-somchai" })).body.error, "not_registered");
+test("บทบาทมาจากเมนูย่อยใน evt-office · ไม่ต้องลงทะเบียนก่อน · โครงการมาจากหน้าโครงการ", async () => {
   const boss = (await login({ username: "boss", password: "pw-boss" })).cookie;
-  const created = await api("/api/admin/users", "POST", boss, { evtUsername: "SomChai", displayName: "x", role: "project_admin", projectCodes: ["CU"] });
-  assert.equal(created.status, 201);
-  assert.equal(created.body.temporaryPassword, undefined, "ไม่มีรหัสชั่วคราว");
+  await api("/api/admin/projects/CU/admins", "POST", boss, { username: "SomChai" });
   const r = await login({ username: "somchai", password: "pw-somchai" });
   assert.equal(r.status, 200);
   const me = (await api("/api/auth/me", "GET", r.cookie)).body;
@@ -84,9 +82,25 @@ test("มีสิทธิ์แต่ยังไม่ได้กำหน�
   assert.equal(u.displayName, "สมชาย ใจดี", "ชื่อที่แสดงตาม evt-office");
 });
 
+test("บทบาทเปลี่ยนใน evt-office → login ครั้งถัดไปได้บทบาทใหม่ + audit", async () => {
+  ACCOUNTS.somchai.menus = ["adContentSales", "adContentApprover"];
+  const me = (await api("/api/auth/me", "GET", (await login({ username: "somchai", password: "pw-somchai" })).cookie)).body;
+  assert.equal(me.role, "ad_approver", "หลายบทบาท = เลือกสูงสุด");
+  const logs = await db.select().from(s.auditLogs).where(eq(s.auditLogs.entity, "user"));
+  assert.ok(logs.some((l: any) => /project_admin → ad_approver/.test(l.detail ?? "")));
+});
+
+test("roleFromEvtOffice: ลำดับบทบาท", () => {
+  const v = { view: true };
+  assert.equal(roleFromEvtOffice("admin", {}), "super_admin");
+  assert.equal(roleFromEvtOffice("user", { adContentAdmin: v, adContentSales: v }), "super_admin");
+  assert.equal(roleFromEvtOffice("user", { adContentApprover: v, adContentProjectAdmin: v }), "ad_approver");
+  assert.equal(roleFromEvtOffice("user", { adContentProjectAdmin: v, adContentSales: v }), "project_admin");
+  assert.equal(roleFromEvtOffice("user", { adContentSales: v }), "sales");
+  assert.equal(roleFromEvtOffice("user", { adContent: v }), null);
+});
+
 test("2FA: ไม่ส่ง OTP → 401 otpRequired (ไม่นับเป็นรหัสผิด) · ส่ง OTP ถูก → เข้าได้", async () => {
-  const boss = (await login({ username: "boss", password: "pw-boss" })).cookie;
-  await api("/api/admin/users", "POST", boss, { evtUsername: "secure", displayName: "s", role: "sales" });
   for (let i = 0; i < 6; i++) {
     const r = await login({ username: "secure", password: "pw-secure" });
     assert.equal(r.status, 401);
@@ -110,11 +124,10 @@ test("ปิดบัญชีในระบบนี้ → 403 แม้ evt-
   assert.equal((await login({ username: "somchai", password: "pw-somchai" })).body.error, "account_disabled");
 });
 
-test("รหัสผ่านจัดการที่ evt-office: เปลี่ยน/รีเซ็ตรหัสในระบบนี้ไม่ได้", async () => {
+test("รหัสผ่านจัดการที่ evt-office: เปลี่ยนรหัสในระบบนี้ไม่ได้ · ไม่มี API จัดการผู้ใช้", async () => {
   const boss = (await login({ username: "boss", password: "pw-boss" })).cookie;
   assert.equal((await api("/api/auth/password", "POST", boss, { current: "a", next: "b" })).body.error, "managed_by_evt_office");
-  const [u] = await db.select().from(s.users).where(eq(s.users.evtUsername, "secure"));
-  assert.equal((await api(`/api/admin/users/${u.id}/reset-password`, "POST", boss)).body.error, "managed_by_evt_office");
+  assert.equal((await app.request("/api/admin/users", { headers: { cookie: boss } })).status, 404, "ไม่มี API จัดการผู้ใช้แล้ว");
 });
 
 test("audit ไม่เก็บ username ที่พิมพ์ (เก็บ sha256) และไม่เก็บรหัสผ่าน", async () => {

@@ -47,6 +47,44 @@ export const adminProjectRoutes = new Hono<AdminEnv>()
     return c.json({ ok: true, ...result });
   })
 
+  // ผู้ดูแลโครงการ (AD-119) — กำหนดด้วย username ของ EVT Staff Portal · บัญชียังไม่เคย login ก็เพิ่มได้ (สร้างแถวรอไว้)
+  // บทบาทจริงมาจาก evt-office ตอน login — ถ้าบัญชีนั้นไม่ได้บทบาทผู้ดูแลโครงการ รายการนี้ไม่มีผล
+  .post("/:code/admins", requireAdmin(["super_admin"]), async (c) => {
+    const code = c.req.param("code");
+    const parsed = z
+      .object({ username: z.string().trim().toLowerCase().regex(/^[a-z0-9._-]{2,100}$/, "username ใช้ a-z 0-9 . _ - อย่างน้อย 2 ตัว") })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: "invalid_body", message: parsed.error.issues.map((i) => i.message).join(" · ") }, 400);
+    const { username } = parsed.data;
+    const db = getDb();
+    const [ref] = await db.select().from(s.projectRefs).where(eq(s.projectRefs.projectCode, code)).limit(1);
+    if (!ref) return c.json({ error: "not_found" }, 404);
+    await db.transaction(async (tx) => {
+      let [u] = await tx.select({ id: s.users.id }).from(s.users).where(eq(s.users.evtUsername, username)).limit(1);
+      // ยังไม่เคย login: สร้างแถวรอไว้ (role จะถูกเขียนทับจาก evt-office ตอน login ครั้งแรก)
+      u ??= (await tx.insert(s.users).values({ evtUsername: username, displayName: username, role: "project_admin" }).returning({ id: s.users.id }))[0];
+      await tx.insert(s.userProjects).values({ userId: u.id, projectCode: code }).onConflictDoNothing();
+      await audit({ userId: c.get("user").id, action: "update", entity: "project", entityId: code, detail: `เพิ่มผู้ดูแลโครงการ ${username}` }, tx);
+    });
+    return c.json({ ok: true });
+  })
+
+  .delete("/:code/admins/:username", requireAdmin(["super_admin"]), async (c) => {
+    const code = c.req.param("code");
+    const username = c.req.param("username").toLowerCase();
+    const db = getDb();
+    const [u] = await db.select({ id: s.users.id }).from(s.users).where(eq(s.users.evtUsername, username)).limit(1);
+    if (!u) return c.json({ error: "not_found" }, 404);
+    const r = await db
+      .delete(s.userProjects)
+      .where(and(eq(s.userProjects.userId, u.id), eq(s.userProjects.projectCode, code)))
+      .returning({ code: s.userProjects.projectCode });
+    if (!r.length) return c.json({ error: "not_found" }, 404);
+    // มีผลทันที — session อ่านโครงการของผู้ใช้จาก DB ทุกคำขอ
+    await audit({ userId: c.get("user").id, action: "update", entity: "project", entityId: code, detail: `ลบผู้ดูแลโครงการ ${username}` });
+    return c.json({ ok: true });
+  })
+
   .put("/:code/settings", async (c) => {
     const code = c.req.param("code");
     const me = c.get("user");

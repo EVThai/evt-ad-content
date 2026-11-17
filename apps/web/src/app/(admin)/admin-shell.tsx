@@ -23,7 +23,6 @@ import {
   FaSignOutAlt,
   FaTimes,
   FaTv,
-  FaUsersCog,
 } from "react-icons/fa";
 import { MdDashboard } from "react-icons/md";
 
@@ -36,7 +35,6 @@ const ICONS: Record<string, IconType> = {
   devices: FaTv,
   emergency: FaBroadcastTower,
   reports: FaChartBar,
-  users: FaUsersCog,
 };
 
 const COLLAPSED_KEY = "evt_ad_sidebar_collapsed";

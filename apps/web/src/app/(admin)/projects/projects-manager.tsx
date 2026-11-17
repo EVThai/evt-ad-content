@@ -3,13 +3,14 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { ProjectSummary } from "@/server/projects";
+import { ProjectAdmins } from "./project-admins";
 
 type Category = { code: string; name: string };
 type Draft = { requireAdApproval: boolean; prSharePercent: number; blockedCategories: string[] };
 
 const btn = "rounded-xl border border-gray-300 px-3 py-1 text-sm hover:bg-gray-50 disabled:opacity-60";
 
-export function ProjectsManager({ projects, categories }: { projects: ProjectSummary[]; categories: Category[] }) {
+export function ProjectsManager({ projects, categories, canManageAdmins }: { projects: ProjectSummary[]; categories: Category[]; canManageAdmins: boolean }) {
   if (projects.length === 0)
     return (
       <p className="mt-6 rounded-xl border border-dashed border-gray-300 bg-white p-4 text-sm text-gray-500">
@@ -20,13 +21,23 @@ export function ProjectsManager({ projects, categories }: { projects: ProjectSum
   return (
     <div className="mt-6 space-y-4">
       {projects.map((p) => (
-        <ProjectCard key={p.code} project={p} categories={categories} catName={catName} />
+        <ProjectCard key={p.code} project={p} categories={categories} catName={catName} canManageAdmins={canManageAdmins} />
       ))}
     </div>
   );
 }
 
-function ProjectCard({ project: p, categories, catName }: { project: ProjectSummary; categories: Category[]; catName: Map<string, string> }) {
+function ProjectCard({
+  project: p,
+  categories,
+  catName,
+  canManageAdmins,
+}: {
+  project: ProjectSummary;
+  categories: Category[];
+  catName: Map<string, string>;
+  canManageAdmins: boolean;
+}) {
   const router = useRouter();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -158,6 +169,7 @@ function ProjectCard({ project: p, categories, catName }: { project: ProjectSumm
           </div>
         </dl>
       )}
+      <ProjectAdmins code={p.code} admins={p.admins} canManage={canManageAdmins} />
     </section>
   );
 }

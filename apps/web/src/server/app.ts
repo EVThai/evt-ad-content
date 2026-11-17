@@ -12,7 +12,6 @@ import { adminTargetRoutes } from "./routes/admin-targets";
 import { adminMediaRoutes } from "./routes/admin-media";
 import { adminProjectRoutes } from "./routes/admin-projects";
 import { adminReportRoutes } from "./routes/admin-reports";
-import { adminUserRoutes } from "./routes/admin-users";
 import { authRoutes } from "./routes/auth";
 import { cronRoutes } from "./routes/cron";
 import { deviceRoutes } from "./routes/device";
@@ -46,7 +45,6 @@ export const app = new Hono()
   .route("/admin/media", adminMediaRoutes)
   .route("/admin/projects", adminProjectRoutes)
   .route("/admin/reports", adminReportRoutes)
-  .route("/admin/users", adminUserRoutes)
   .route("/cron", cronRoutes);
 
 export type AppType = typeof app;

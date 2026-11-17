@@ -15,7 +15,6 @@ export const NAV: readonly NavItem[] = [
   { href: "/devices", icon: "devices", label: "อุปกรณ์", desc: "แอปเสียงตามสายและจอป้าย — ลงทะเบียน ออก key สถานะ", roles: ["super_admin", "project_admin"], task: "AD-111" },
   { href: "/emergency", icon: "emergency", label: "ประกาศฉุกเฉิน", desc: "ส่งข้อความด่วนให้ทุกอุปกรณ์ในโครงการเล่น/แสดงทันที", roles: ["super_admin", "project_admin"], task: "AD-207" },
   { href: "/reports", icon: "reports", label: "รายงาน", desc: "Proof-of-Play รายวัน ต่อแคมเปญ / โครงการ / อุปกรณ์", roles: ALL, task: "AD-401" },
-  { href: "/users", icon: "users", label: "ผู้ใช้", desc: "บัญชีหลังบ้านและโครงการที่ดูแล", roles: ["super_admin"], task: "AD-101" },
 ];
 
 export const ROLE_LABELS: Record<UserRole, string> = {

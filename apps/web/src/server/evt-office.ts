@@ -1,9 +1,10 @@
-// login ด้วยบัญชี evt-office (AD-117) — ใช้ API ของแอปมือถือ evt-office (portal.evthai.com)
+// login ด้วยบัญชี evt-office (AD-117/119) — ใช้ API ของแอปมือถือ evt-office (portal.evthai.com)
 //   POST {EVT_OFFICE_API_URL}/api/mobile/auth/login {username, password, otp?, client:"ad-content"} → token (session ของ evt-office)
-//   GET  /api/mobile/me (Bearer) → ผู้ใช้ + features.adContent = สิทธิ์เมนู "EVT Ad Content"
+//   GET  /api/mobile/me (Bearer) → ผู้ใช้ + features = สิทธิ์ "ดู" เมนูย่อยของกลุ่ม EVT Ad Content (= บทบาทในระบบนี้)
 //   POST /api/mobile/auth/logout (Bearer) → คืน token ทันที (ระบบนี้ออก session ของตัวเอง ไม่เก็บ token ของ evt-office)
-// ไม่ตั้ง EVT_OFFICE_API_URL = ใช้บัญชีของระบบเอง (email + รหัสผ่าน) — สำหรับ dev/test
+// ไม่ตั้ง EVT_OFFICE_API_URL = ใช้บัญชีของระบบเอง — สำหรับ dev/test
 // PDPA: username/รหัสผ่านส่งไปยังระบบภายในองค์กรเท่านั้น ไม่เก็บรหัสผ่าน และไม่เก็บข้อมูลพนักงานจาก /me
+import type { UserRole } from "@evt/ad-shared";
 
 export const evtOfficeEnabled = () => !!process.env.EVT_OFFICE_API_URL?.trim();
 const base = () => process.env.EVT_OFFICE_API_URL!.trim().replace(/\/+$/, "");
@@ -15,11 +16,23 @@ export type EvtLoginResult =
 export type EvtMe = {
   username: string;
   displayName: string;
-  /** role ใน evt-office: admin | user */
-  role: string;
-  /** สิทธิ์ดูเมนู "EVT Ad Content" ใน evt-office = สิทธิ์ใช้ระบบนี้ */
-  canUseAdContent: boolean;
+  /** บทบาทในระบบนี้จากเมนูย่อยใน evt-office · null = ไม่มีสิทธิ์ใช้ระบบนี้ */
+  role: UserRole | null;
 };
+
+type Flags = { view?: boolean } | undefined;
+
+/**
+ * บทบาทจากสิทธิ์ "ดู" เมนูย่อยของ EVT Ad Content — ได้หลายเมนูเลือกบทบาทสูงสุด
+ * ผู้ดูแลระบบของ evt-office (role admin) = super_admin เสมอ
+ */
+export function roleFromEvtOffice(evtRole: string, f: Record<string, Flags>): UserRole | null {
+  if (evtRole === "admin" || f.adContentAdmin?.view) return "super_admin";
+  if (f.adContentApprover?.view) return "ad_approver";
+  if (f.adContentProjectAdmin?.view) return "project_admin";
+  if (f.adContentSales?.view) return "sales";
+  return null;
+}
 
 async function login(username: string, password: string, otp?: string): Promise<EvtLoginResult> {
   const res = await fetch(`${base()}/api/mobile/auth/login`, {
@@ -41,15 +54,11 @@ async function login(username: string, password: string, otp?: string): Promise<
 async function me(token: string): Promise<EvtMe> {
   const res = await fetch(`${base()}/api/mobile/me`, { headers: { authorization: `Bearer ${token}` }, cache: "no-store" });
   if (!res.ok) throw new Error(`evt-office /api/mobile/me → HTTP ${res.status}`);
-  const body = (await res.json()) as {
-    user: { username: string; displayName: string; role: string };
-    features?: { adContent?: { view?: boolean } };
-  };
+  const body = (await res.json()) as { user: { username: string; displayName: string; role: string }; features?: Record<string, Flags> };
   return {
     username: body.user.username,
     displayName: body.user.displayName,
-    role: body.user.role,
-    canUseAdContent: !!body.features?.adContent?.view,
+    role: roleFromEvtOffice(body.user.role, body.features ?? {}),
   };
 }
 
