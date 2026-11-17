@@ -1,7 +1,7 @@
 // login / logout หลังบ้าน — อีเมล + รหัสผ่าน (bcrypt) → cookie evt_ad_session
 // login ผิดเกิน LOGIN_MAX_FAILS ครั้งใน LOGIN_WINDOW_MS ต่ออีเมล → 429 (นับจาก audit_logs · เก็บ sha256 ของอีเมล ไม่เก็บอีเมลที่พิมพ์ผิด)
 import bcrypt from "bcryptjs";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
@@ -38,26 +38,34 @@ export const authRoutes = new Hono<AdminEnv>()
     if (!parsed.success) return c.json({ error: "invalid_body" }, 400);
     const { email, password } = parsed.data;
     const emailKey = sha256Hex(email);
-    const fails = await countRecent({ action: "login_failed", entity: "auth", entityId: emailKey, withinMs: LOGIN_WINDOW_MS });
-    if (fails >= LOGIN_MAX_FAILS) return c.json({ error: "too_many_attempts", retryAfterSec: LOGIN_WINDOW_MS / 1000 }, 429);
-
     const db = getDb();
-    const [user] = await db
-      .select({
-        id: schema.users.id,
-        passwordHash: schema.users.passwordHash,
-        active: schema.users.active,
-        mustChangePassword: schema.users.mustChangePassword,
-      })
-      .from(schema.users)
-      .where(eq(schema.users.email, email))
-      .limit(1);
-    const ok = await bcrypt.compare(password, user?.passwordHash ?? DUMMY_HASH);
-    if (!user || !ok || !user.active) {
-      const why = !user ? "ไม่พบอีเมล" : !ok ? "รหัสผ่านผิด" : "บัญชีถูกปิด";
-      await audit({ userId: user?.id ?? null, action: "login_failed", entity: "auth", entityId: emailKey, detail: why });
-      return c.json({ error: "invalid_credentials" }, 401);
-    }
+
+    // นับ-ตรวจ-บันทึกการ login ผิดใน transaction เดียว ล็อกต่ออีเมล (advisory lock) — ยิงพร้อมกันหลายคำขอก็ลองได้ไม่เกิน LOGIN_MAX_FAILS
+    const result = await db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${emailKey}))`);
+      const fails = await countRecent({ action: "login_failed", entity: "auth", entityId: emailKey, withinMs: LOGIN_WINDOW_MS }, tx);
+      if (fails >= LOGIN_MAX_FAILS) return { kind: "locked" as const };
+      const [user] = await tx
+        .select({
+          id: schema.users.id,
+          passwordHash: schema.users.passwordHash,
+          active: schema.users.active,
+          mustChangePassword: schema.users.mustChangePassword,
+        })
+        .from(schema.users)
+        .where(eq(schema.users.email, email))
+        .limit(1);
+      const ok = await bcrypt.compare(password, user?.passwordHash ?? DUMMY_HASH);
+      if (!user || !ok || !user.active) {
+        const why = !user ? "ไม่พบอีเมล" : !ok ? "รหัสผ่านผิด" : "บัญชีถูกปิด";
+        await audit({ userId: user?.id ?? null, action: "login_failed", entity: "auth", entityId: emailKey, detail: why }, tx);
+        return { kind: "failed" as const };
+      }
+      return { kind: "ok" as const, user };
+    });
+    if (result.kind === "locked") return c.json({ error: "too_many_attempts", retryAfterSec: LOGIN_WINDOW_MS / 1000 }, 429);
+    if (result.kind === "failed") return c.json({ error: "invalid_credentials" }, 401);
+    const { user } = result;
 
     const token = await createSession(user.id);
     await db.update(schema.users).set({ lastLoginAt: new Date() }).where(eq(schema.users.id, user.id));

@@ -70,6 +70,21 @@ test("audit บันทึก login / login_failed / logout โดยไม่�
   assert.ok(!JSON.stringify(logs).includes("nobody@evthai.com"));
 });
 
+test("ยิง login ผิดพร้อมกัน 20 ครั้ง → ลองรหัสได้ไม่เกิน 5 ครั้ง (ที่เหลือ 429)", async () => {
+  await db.insert(s.users).values({ email: "burst@evthai.com", displayName: "Burst", passwordHash: hash, role: "sales" });
+  const codes = await Promise.all(Array.from({ length: 20 }, () => login("burst@evthai.com", "wrong").then((r) => r.status)));
+  assert.equal(codes.filter((c) => c === 401).length, 5);
+  assert.equal(codes.filter((c) => c === 429).length, 15);
+});
+
+test("safeNextPath กัน open redirect รวม tab/CR/LF", async () => {
+  const { safeNextPath } = await import("../src/server/page-auth");
+  for (const bad of ["//evil.com", "/\\evil.com", "/\t/evil.com", "/\n/evil.com", "/\r/evil.com", "https://evil.com", "evil.com", ""])
+    assert.equal(safeNextPath(bad), "/", JSON.stringify(bad));
+  assert.equal(safeNextPath("/campaigns/x?tab=1"), "/campaigns/x?tab=1");
+  assert.equal(safeNextPath("/a/../users"), "/users");
+});
+
 test("ผิด 5 ครั้ง → ครั้งต่อไป 429 แม้รหัสถูก · อีเมลอื่นไม่โดน", async () => {
   for (let i = 0; i < 5; i++) assert.equal((await login("lock@evthai.com", "wrong")).status, 401);
   assert.equal((await login("lock@evthai.com", PASSWORD)).status, 429);

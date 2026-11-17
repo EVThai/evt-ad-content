@@ -21,7 +21,17 @@ export async function requireUser(next?: string) {
 
 export const PASSWORD_PAGE = "/account/password";
 
-/** รับเฉพาะ path ภายในเว็บนี้ — กัน open redirect เช่น //evil.com หรือ /\evil.com */
+/**
+ * รับเฉพาะ path ภายในเว็บนี้ — กัน open redirect เช่น //evil.com, /\evil.com, /<TAB>/evil.com (browser ตัด tab/CR/LF ทิ้ง)
+ * แปลงด้วย URL จริงแล้วต้องได้ origin เดิม · คืน path ที่ normalize แล้ว
+ */
 export function safeNextPath(next: string | undefined) {
-  return next && /^\/(?![/\\])/.test(next) ? next : "/";
+  if (!next || !next.startsWith("/") || /[\u0000-\u001f\\]/.test(next)) return "/";
+  const base = "http://same.invalid";
+  try {
+    const u = new URL(next, base);
+    return u.origin === base ? u.pathname + u.search : "/";
+  } catch {
+    return "/";
+  }
 }
