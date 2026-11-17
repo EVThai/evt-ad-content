@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import { getDb } from "@evt/ad-db";
+import { adminAdvertiserRoutes } from "./routes/admin-advertisers";
 import { adminMediaRoutes } from "./routes/admin-media";
 import { adminProjectRoutes } from "./routes/admin-projects";
 import { adminUserRoutes } from "./routes/admin-users";
@@ -28,6 +29,7 @@ export const app = new Hono()
   })
   .route("/auth", authRoutes)
   .route("/device", deviceRoutes)
+  .route("/admin/advertisers", adminAdvertiserRoutes)
   .route("/admin/media", adminMediaRoutes)
   .route("/admin/projects", adminProjectRoutes)
   .route("/admin/users", adminUserRoutes)
