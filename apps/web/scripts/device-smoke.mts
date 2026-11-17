@@ -2,6 +2,7 @@
 // pnpm --filter @evt/ad-web smoke:device · ทุกบรรทัดต้องเป็น ok
 import { PGlite } from "@electric-sql/pglite";
 import { createHash } from "crypto";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { readFileSync } from "fs";
 import * as schema from "../../../packages/db/src/drizzle/schema";
@@ -46,6 +47,20 @@ check("สื่อของโครงการอื่น → 404", (await g
 check("สื่อของแคมเปญ draft → 404", (await get(`/api/device/media/${mDraft.id}`)).status === 404);
 check("id ผิดรูป → 404", (await get(`/api/device/media/not-a-uuid`)).status === 404);
 check("id ตัวพิมพ์ใหญ่ → 302", (await get(`/api/device/media/${mOwn.id.toUpperCase()}`)).status === 302);
-void crOwn;
+
+// AD-114: play log ที่ creative ไม่มี / เป็นของโครงการอื่น ไม่ทำให้ทั้งชุด fail
+const crOther = (await db.select().from(s.creatives).where(eq(s.creatives.mediaId, mOther.id)))[0];
+const log = (id: string, creativeId: string) => ({ clientLogId: id, creativeId, startedAt: new Date().toISOString(), playedMs: 1000, completed: true });
+const post = (logs: unknown[]) =>
+  app.request("/api/device/play-logs", { method: "POST", headers: { "x-device-key": KEY, "content-type": "application/json" }, body: JSON.stringify({ logs }) });
+const r1 = await post([log("a", crOwn.id), log("b", "00000000-0000-4000-8000-000000000000"), log("c", crOther.id), log("d", crOwn.id.toUpperCase())]);
+const b1 = await r1.json();
+check("ชุดปน → 200", r1.status === 200);
+check("accepted 2 (a, d) · rejected [b, c]", b1.accepted === 2 && JSON.stringify(b1.rejected) === '["b","c"]');
+check("DB มี 2 แถว", (await db.select().from(s.playLogs)).length === 2);
+const b2 = await (await post([log("a", crOwn.id)])).json();
+check("ส่งซ้ำ → ไม่เพิ่มแถว", b2.accepted === 1 && (await db.select().from(s.playLogs)).length === 2);
+const b3 = await (await post([log("z", crOther.id)])).json();
+check("ทั้งชุดใช้ไม่ได้ → accepted 0 ไม่ error", b3.accepted === 0 && b3.rejected[0] === "z");
 
 process.exitCode = fails ? 1 : 0;

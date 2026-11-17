@@ -37,8 +37,8 @@
 | AD-111 | ลงทะเบียนอุปกรณ์ + ออก device key (แสดงครั้งเดียว) + หมุน key | M | AD-102 | รอเริ่ม | |
 | AD-112 | หน้า "ดูตัวอย่าง manifest" ของอุปกรณ์ (เรียก `buildManifest`) | S | AD-111 | รอเริ่ม | ใช้ตรวจกฎก่อนส่งจริง |
 | AD-113 | ปิดช่อง: `GET /device/media/:id` ต้องเป็นสื่อที่อยู่ใน manifest ของอุปกรณ์นั้น | S | — | เสร็จ | 2026-11-17 · สร้าง manifest แล้วตรวจว่ามี mediaId นี้ ไม่มี = 404 · `smoke:device` |
-| AD-114 | ปิดช่อง: `POST /device/play-logs` กรอง creative ที่ไม่มีอยู่ก่อน insert | S | — | กำลังทำ | TODO ใน `routes/device.ts` |
-| AD-115 | Test อัตโนมัติของ `buildManifest` (pglite) ใน CI | M | — | รอเริ่ม | ใช้สคริปต์ smoke test ใน HANDOFF เป็นจุดเริ่ม |
+| AD-114 | ปิดช่อง: `POST /device/play-logs` กรอง creative ที่ไม่มีอยู่ก่อน insert | S | — | เสร็จ | 2026-11-17 · รับเฉพาะ creative ที่แคมเปญ target โครงการของอุปกรณ์ · ตอบ `{accepted, rejected[clientLogId]}` (`PlayLogBatchResponse` ใน shared) — แอปลบ rejected ได้ · `smoke:device` |
+| AD-115 | Test อัตโนมัติของ `buildManifest` (pglite) ใน CI | M | — | กำลังทำ | ใช้สคริปต์ smoke test ใน HANDOFF เป็นจุดเริ่ม |
 
 ## เฟส 2 — เชื่อมอุปกรณ์ (เป้าหมาย 23 ม.ค. 2027)
 

@@ -1,8 +1,8 @@
 // API สำหรับอุปกรณ์ (แอปเสียงตามสาย / จอป้าย) — ยืนยันตัวตนด้วย x-device-key
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { Hono } from "hono";
 import { getDb, schema } from "@evt/ad-db";
-import { playLogBatchSchema } from "@evt/ad-shared";
+import { playLogBatchSchema, type PlayLogBatchResponse } from "@evt/ad-shared";
 import { requireDevice, type DeviceEnv } from "../device-auth";
 import { buildManifest } from "../manifest";
 import { presignDownload } from "../r2";
@@ -48,18 +48,36 @@ export const deviceRoutes = new Hono<DeviceEnv>()
     const parsed = playLogBatchSchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues.slice(0, 5) }, 400);
     const device = c.get("device");
-    const values = parsed.data.logs.map((l) => ({
+    const db = getDb();
+    // รับเฉพาะ creative ที่มีอยู่และแคมเปญเคย target โครงการของอุปกรณ์นี้ — ไม่ตรวจกับ manifest ปัจจุบัน
+    // เพราะ log ที่เล่นตอนออฟไลน์อาจเป็นแคมเปญที่จบไปแล้ว · กัน FK fail ทั้งชุด + กันอุปกรณ์ปั๊มยอดให้โครงการอื่น
+    const ids = [...new Set(parsed.data.logs.map((l) => l.creativeId.toLowerCase()))];
+    const known = new Set(
+      (
+        await db
+          .selectDistinct({ id: schema.creatives.id })
+          .from(schema.creatives)
+          .innerJoin(schema.campaignTargets, eq(schema.campaignTargets.campaignId, schema.creatives.campaignId))
+          .where(and(inArray(schema.creatives.id, ids), eq(schema.campaignTargets.projectCode, device.projectCode)))
+      ).map((r) => r.id),
+    );
+    const logs: typeof parsed.data.logs = [];
+    const rejected: string[] = [];
+    for (const l of parsed.data.logs) {
+      if (known.has(l.creativeId.toLowerCase())) logs.push(l);
+      else rejected.push(l.clientLogId);
+    }
+    const values = logs.map((l) => ({
       deviceId: device.id,
       clientLogId: l.clientLogId,
-      creativeId: l.creativeId,
+      creativeId: l.creativeId.toLowerCase(),
       startedAt: new Date(l.startedAt),
       playedMs: l.playedMs,
       completed: l.completed,
       nearStopId: l.nearStopId ?? null,
     }));
-    // TODO: creative ที่ไม่มีในระบบจะทำให้ทั้งชุด fail (FK) — กรองก่อน insert เมื่อทำจริง
-    await getDb().insert(schema.playLogs).values(values).onConflictDoNothing();
-    return c.json({ accepted: values.length });
+    if (values.length) await db.insert(schema.playLogs).values(values).onConflictDoNothing();
+    return c.json({ accepted: values.length, rejected } satisfies PlayLogBatchResponse);
   })
 
   // FCM token สำหรับประกาศฉุกเฉิน

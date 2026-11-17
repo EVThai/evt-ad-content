@@ -82,3 +82,10 @@ export const playLogBatchSchema = z.object({
     .max(500),
 });
 export type PlayLogBatch = z.infer<typeof playLogBatchSchema>;
+
+/**
+ * คำตอบของ POST /api/device/play-logs
+ * - accepted: จำนวน log ที่รับ (รวมที่เคยส่งแล้ว — ส่งซ้ำได้)
+ * - rejected: clientLogId ที่ไม่รับ เพราะ creative ไม่มีอยู่ หรือไม่ใช่ของโครงการอุปกรณ์นี้ — แอปลบทิ้งได้ ไม่ต้องส่งซ้ำ
+ */
+export type PlayLogBatchResponse = { accepted: number; rejected: string[] };
