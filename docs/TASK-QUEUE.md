@@ -31,8 +31,8 @@
 | AD-105 | ผู้ลงโฆษณา (ชื่อองค์กรเท่านั้น) | S | AD-008 | เสร็จ | 2026-11-17 · หน้า `/advertisers` + `/api/admin/advertisers` · ชื่อองค์กรเท่านั้น (PDPA) · ชื่อซ้ำไม่ได้ · ปิดใช้แทนลบ · `tests/advertisers.test.mts` |
 | AD-106 | แคมเปญ CRUD: ประเภท, หมวด, ช่วงวันที่, ช่วงเวลา/วันในสัปดาห์, จำกัดรอบต่อชั่วโมง | L | AD-102, AD-105 | เสร็จ | 2026-11-17 · `/campaigns`, `/campaigns/new`, `/campaigns/[id]` + `/api/admin/campaigns` · สร้างเป็นร่าง · แก้ได้เฉพาะร่าง/ถูกปฏิเสธ · ลบได้เฉพาะร่าง · sales = โฆษณา, project_admin = PR โครงการตัวเอง, super_admin = ทุกประเภท, ad_approver = ดูอย่างเดียว · วันที่เลือกเป็นวันตามเวลาไทย · `tests/campaigns.test.mts` |
 | AD-107 | Creative ต่อช่องทาง (announcer_audio / announcer_screen / smart_sign) + ข้อความวิ่ง | M | AD-103, AD-106 | เสร็จ | 2026-11-17 · ส่วน "สื่อที่เล่น" ในหน้าแคมเปญ + `/api/admin/campaigns/:id/creatives` · ชนิดสื่อตามช่องทาง (`CHANNEL_MEDIA_KINDS`) · สื่อต้องพร้อม · ปิดใช้/ลบ (ลบชิ้นที่เคยเล่นไม่ได้) · `tests/creatives.test.mts` |
-| AD-108 | Target: โครงการ → สาย → ป้าย → อุปกรณ์ (เลือกจาก refs) | M | AD-106 | กำลังทำ | |
-| AD-109 | Workflow สถานะ draft → review → approved / rejected, paused, ended | M | AD-106, D-8 | รอเริ่ม | D-8: ผู้อนุมัติ = role `ad_approver` (เพิ่มแล้วใน AD-101) |
+| AD-108 | Target: โครงการ → สาย → ป้าย → อุปกรณ์ (เลือกจาก refs) | M | AD-106 | เสร็จ | 2026-11-17 · ส่วน "พื้นที่แสดง" ในหน้าแคมเปญ + `/api/admin/campaigns/:id/targets`, `target-options` · ขอบเขตต้องอยู่ในโครงการของแถว · PR ลงได้เฉพาะโครงการเจ้าของ · `tests/targets.test.mts` (รวมผลต่อ manifest) |
+| AD-109 | Workflow สถานะ draft → review → approved / rejected, paused, ended | M | AD-106, D-8 | กำลังทำ | D-8: ผู้อนุมัติ = role `ad_approver` (เพิ่มแล้วใน AD-101) |
 | AD-110 | กล่องอนุมัติของ project_admin (โฆษณา network_ad ที่ target โครงการตัวเอง) | M | AD-109, D-4 | รอเริ่ม | D-4: ค่าเริ่มต้น "ต้องอนุมัติ" = เปิด |
 | AD-111 | ลงทะเบียนอุปกรณ์ + ออก device key (แสดงครั้งเดียว) + หมุน key | M | AD-102 | รอเริ่ม | |
 | AD-112 | หน้า "ดูตัวอย่าง manifest" ของอุปกรณ์ (เรียก `buildManifest`) | S | AD-111 | รอเริ่ม | ใช้ตรวจกฎก่อนส่งจริง |
