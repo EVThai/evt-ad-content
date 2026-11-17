@@ -14,8 +14,12 @@ export const currentUser = cache(async () => loadSessionUser((await cookies()).g
 export async function requireUser(next?: string) {
   const user = await currentUser();
   if (!user) redirect(next ? `/login?next=${encodeURIComponent(next)}` : "/login");
+  // ใช้รหัสชั่วคราวอยู่ → ต้องตั้งรหัสใหม่ก่อนใช้หน้าอื่น
+  if (user.mustChangePassword) redirect(PASSWORD_PAGE);
   return user;
 }
+
+export const PASSWORD_PAGE = "/account/password";
 
 /** รับเฉพาะ path ภายในเว็บนี้ — กัน open redirect เช่น //evil.com หรือ /\evil.com */
 export function safeNextPath(next: string | undefined) {

@@ -32,7 +32,8 @@ export type ApprovalStatus = (typeof APPROVAL_STATUSES)[number];
 export const MEDIA_KINDS = ["video", "image", "audio"] as const;
 export type MediaKind = (typeof MEDIA_KINDS)[number];
 
-export const USER_ROLES = ["super_admin", "sales", "project_admin"] as const;
+/** ad_approver: ผู้อนุมัติแคมเปญฝั่ง EVT (draft/review → approved) ตาม D-8 */
+export const USER_ROLES = ["super_admin", "sales", "project_admin", "ad_approver"] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
 /**

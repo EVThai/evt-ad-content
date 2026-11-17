@@ -1,6 +1,6 @@
 // สร้าง super_admin คนแรก — มี super_admin อยู่แล้ว = ข้าม ไม่แก้บัญชีเดิม
 // ADMIN_EMAIL=... [ADMIN_DISPLAY_NAME=...] [ADMIN_PASSWORD=...] pnpm --filter @evt/ad-db create-admin
-// รหัสผ่าน: ADMIN_PASSWORD หรือไม่ตั้ง = สุ่มและแสดงครั้งเดียว · ห้ามเก็บรหัสผ่านไว้ในโค้ด / repo — ส่งผ่าน environment ตอนรันเท่านั้น
+// รหัสผ่าน: ADMIN_PASSWORD หรือไม่ตั้ง = สุ่มและแสดงครั้งเดียว — ทั้งสองแบบต้องเปลี่ยนเมื่อ login ครั้งแรก · ห้ามเก็บรหัสผ่านไว้ในโค้ด / repo — ส่งผ่าน environment ตอนรันเท่านั้น
 // ใช้ DATABASE_URL (บัญชี evt_app มีสิทธิ์ insert users/audit_logs ตาม supabase-setup.sql)
 import bcrypt from "bcryptjs";
 import { randomBytes } from "crypto";
@@ -36,7 +36,7 @@ async function main() {
   await db.transaction(async (tx) => {
     const [user] = await tx
       .insert(s.users)
-      .values({ email, displayName, passwordHash, role: "super_admin" })
+      .values({ email, displayName, passwordHash, role: "super_admin", mustChangePassword: true })
       .returning({ id: s.users.id });
     await tx.insert(s.auditLogs).values({
       userId: user.id,

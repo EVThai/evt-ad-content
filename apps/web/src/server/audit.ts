@@ -16,6 +16,8 @@ export const AUDIT_ACTIONS = [
   "login",
   "login_failed",
   "logout",
+  "change_password",
+  "reset_password",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

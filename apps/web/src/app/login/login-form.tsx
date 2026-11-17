@@ -24,8 +24,9 @@ export function LoginForm({ next }: { next: string }) {
         body: JSON.stringify({ email: form.get("email"), password: form.get("password") }),
       });
       if (res.ok) {
-        // โหลดหน้าใหม่ทั้งหน้า ให้ server component อ่าน cookie ใหม่
-        window.location.assign(next);
+        const body = (await res.json().catch(() => ({}))) as { mustChangePassword?: boolean };
+        // โหลดหน้าใหม่ทั้งหน้า ให้ server component อ่าน cookie ใหม่ · รหัสชั่วคราว → ไปตั้งรหัสใหม่ก่อน
+        window.location.assign(body.mustChangePassword ? "/account/password" : next);
         return;
       }
       const body = (await res.json().catch(() => ({}))) as { error?: string };

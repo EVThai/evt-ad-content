@@ -1,6 +1,6 @@
 // session หลังบ้าน (แบบ evt-office — ไม่ใช้ Supabase Auth)
 // cookie evt_ad_session เก็บ token · DB เก็บ sha256(token) · ไม่มี session = 401 (ปลอดภัยโดยค่าเริ่มต้น)
-import { and, eq, gt, lt } from "drizzle-orm";
+import { and, eq, gt, lt, ne } from "drizzle-orm";
 import { getCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
 import { getDb, schema } from "@evt/ad-db";
@@ -23,9 +23,12 @@ export const sessionCookieOptions = (maxAgeSec: number) => ({
 export type SessionUser = {
   id: string;
   displayName: string;
+  email: string;
   role: UserRole;
   /** project_admin: โครงการที่ดูแล · role อื่น: null = ทุกโครงการ */
   projectCodes: string[] | null;
+  /** ใช้รหัสชั่วคราวอยู่ — API หลังบ้านตอบ 403 จนกว่าจะเปลี่ยนรหัส */
+  mustChangePassword: boolean;
 };
 
 export type AdminEnv = { Variables: { user: SessionUser } };
@@ -35,7 +38,13 @@ export async function loadSessionUser(token: string | undefined): Promise<Sessio
   if (!token) return null;
   const db = getDb();
   const [row] = await db
-    .select({ id: schema.users.id, displayName: schema.users.displayName, role: schema.users.role })
+    .select({
+      id: schema.users.id,
+      displayName: schema.users.displayName,
+      email: schema.users.email,
+      role: schema.users.role,
+      mustChangePassword: schema.users.mustChangePassword,
+    })
     .from(schema.sessions)
     .innerJoin(schema.users, eq(schema.users.id, schema.sessions.userId))
     .where(
@@ -79,10 +88,24 @@ export async function destroySession(token: string) {
   await getDb().delete(schema.sessions).where(eq(schema.sessions.tokenHash, sha256Hex(token)));
 }
 
-export function requireAdmin(roles?: UserRole[]) {
+/** ลบ session ทั้งหมดของผู้ใช้ (ยกเว้น token ที่ระบุ) — ใช้เมื่อเปลี่ยน/รีเซ็ตรหัส ปิดบัญชี หรือเปลี่ยน role */
+export async function destroyUserSessions(userId: string, keepToken?: string) {
+  await getDb()
+    .delete(schema.sessions)
+    .where(
+      and(eq(schema.sessions.userId, userId), keepToken ? ne(schema.sessions.tokenHash, sha256Hex(keepToken)) : undefined),
+    );
+}
+
+/**
+ * ต้อง login + (ถ้าระบุ) มี role ตามที่กำหนด
+ * ผู้ใช้ที่ต้องเปลี่ยนรหัสเรียกได้เฉพาะ route ที่ตั้ง allowMustChangePassword (me / เปลี่ยนรหัส)
+ */
+export function requireAdmin(roles?: UserRole[], opts: { allowMustChangePassword?: boolean } = {}) {
   return createMiddleware<AdminEnv>(async (c, next) => {
     const user = await loadSessionUser(getCookie(c, SESSION_COOKIE));
     if (!user) return c.json({ error: "unauthorized" }, 401);
+    if (user.mustChangePassword && !opts.allowMustChangePassword) return c.json({ error: "password_change_required" }, 403);
     if (roles && !roles.includes(user.role)) return c.json({ error: "forbidden" }, 403);
     c.set("user", user);
     await next();

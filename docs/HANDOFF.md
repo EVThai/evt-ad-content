@@ -44,7 +44,8 @@ pnpm --filter @evt/ad-db create-admin
 | งานเบื้องหลัง (`/api/cron/*`) | `apps/web/src/server/jobs.ts` |
 | sync จาก Station API | `apps/web/src/server/station-api.ts` |
 | session หลังบ้าน (API) | `apps/web/src/server/auth.ts` (`requireAdmin`, `loadSessionUser`) |
-| login / logout / me | `apps/web/src/server/routes/auth.ts` · หน้า `src/app/login/` |
+| login / logout / me / เปลี่ยนรหัส | `apps/web/src/server/routes/auth.ts` · หน้า `src/app/login/`, `src/app/account/password/` |
+| จัดการผู้ใช้ | `apps/web/src/server/routes/admin-users.ts` · `server/users.ts` · หน้า `(admin)/users/` · นโยบายรหัส `server/password.ts` |
 | session ในหน้า Next | `apps/web/src/server/page-auth.ts` (`requireUser` — **ทุก page ต้องเรียกเอง**) |
 | กันหน้าที่ไม่มี cookie | `apps/web/src/proxy.ts` (Next 16 เรียก middleware ว่า proxy) |
 | เมนู + role ที่เห็น | `apps/web/src/app/(admin)/nav.ts` · ตรวจสิทธิ์หน้า `requireSection(href)` ใน `section.tsx` |
@@ -60,6 +61,10 @@ pnpm --filter @evt/ad-db create-admin
 | POST | `/api/auth/login` | — | `{email, password}` → cookie `evt_ad_session` 12 ชม. · ผิด 5 ครั้ง/15 นาที/อีเมล → 429 |
 | POST | `/api/auth/logout` | session | ลบ session + cookie |
 | GET | `/api/auth/me` | session | ผู้ใช้ปัจจุบัน + role + โครงการ |
+| POST | `/api/auth/password` | session | `{current, next}` เปลี่ยนรหัสตัวเอง · เครื่องอื่นหลุด |
+| GET / POST | `/api/admin/users` | super_admin | รายชื่อ + โครงการ / สร้างบัญชี → คืนรหัสชั่วคราวครั้งเดียว |
+| PATCH | `/api/admin/users/:id` | super_admin | ชื่อ, role, เปิด-ปิด, โครงการ (เปลี่ยนสิทธิ์ = session หลุด) |
+| POST | `/api/admin/users/:id/reset-password` | super_admin | รหัสชั่วคราวใหม่ครั้งเดียว |
 | GET | `/api/device/manifest` | `x-device-key` | manifest + ETag (ส่ง `If-None-Match` → 304) · อัปเดต last_seen |
 | GET | `/api/device/media/:id` | `x-device-key` | 302 ไป R2 presigned URL |
 | POST | `/api/device/play-logs` | `x-device-key` | log เป็นชุด (≤ 500) · ส่งซ้ำได้ |
@@ -79,6 +84,7 @@ pnpm --filter @evt/ad-db create-admin
 - R2: bucket private เสมอ · ห้ามใช้ `r2.dev` ใน production · bucket `evt-ad-media` อยู่ในบัญชี Cloudflare ส่วนตัว (Ahanthrik@gmail.com) ช่วง dev — ย้ายไปบัญชีองค์กรก่อน production
 - CORS ของ R2: แก้ `infra/r2-cors.json` แล้ว `npx wrangler r2 bucket cors set evt-ad-media --file infra/r2-cors.json` (เพิ่มโดเมน Vercel หลัง AD-005)
 - ทุก route ที่แก้ข้อมูลต้องเรียก `audit()` (ส่ง `tx` ถ้าอยู่ใน transaction) · audit ไม่เก็บ IP / อีเมลที่พิมพ์ (เก็บ sha256) / รหัสผ่าน / key
+- บัญชีที่สร้าง/รีเซ็ตโดย super_admin (และจาก `create-admin`) ใช้รหัสชั่วคราว → API หลังบ้านตอบ 403 `password_change_required` และหน้าเว็บพาไป `/account/password` จนกว่าจะเปลี่ยนรหัส · route ใหม่ที่ต้องใช้ได้ระหว่างนั้นต้องตั้ง `allowMustChangePassword`
 - หน้าใหม่ในหลังบ้าน: วางใน `src/app/(admin)/` → เพิ่มใน `NAV` → เรียก `requireSection(href)` ต้นหน้า (ไม่มีสิทธิ์ = 404)
 
 ## 6. TODO ที่ทิ้งไว้ในโค้ด
@@ -87,7 +93,7 @@ pnpm --filter @evt/ad-db create-admin
 |---|---|---|
 | `routes/admin-media.ts` | HeadObject ตรวจขนาดจริงใน R2 ก่อนเปิดใช้ | AD-103 |
 | `server/manifest.ts` | เสียงตามสาย + target ระดับสาย ยังปล่อยผ่านทั้งโครงการ | AD-501 |
-| `routes/auth.ts` | ยังไม่มีเปลี่ยนรหัสผ่าน / บังคับเปลี่ยนตอน login ครั้งแรก · การล็อก 15 นาทีต่ออีเมลอาจถูกใช้กันเจ้าของบัญชีไม่ให้ login ได้ | AD-101 |
+| `routes/auth.ts` | การล็อก 15 นาทีต่ออีเมลอาจถูกใช้กันเจ้าของบัญชีไม่ให้ login ได้ | — |
 
 Test (`apps/web/tests/`, รันด้วย PGlite + migration จริง ไม่ต้องมี Postgres/R2): `manifest.test.mts` กฎ `buildManifest` 16 ข้อ · `auth.test.mts` login/audit/จำกัด login ผิด · `device.test.mts` API อุปกรณ์ · ตัวช่วยสร้าง DB อยู่ที่ `tests/helpers/db.mts` · CI (`.github/workflows/ci.yml`) รัน `check-types` + `test` ทุก push/PR
 
@@ -117,3 +123,4 @@ Test (`apps/web/tests/`, รันด้วย PGlite + migration จริง �
 | 2026-11-17 | Claude (กับ Ahanthrik) | AD-007 login/logout + create-admin · AD-009 audit log + จำกัด login ผิด · AD-008 layout/เมนูตาม role/proxy · ทดสอบ `smoke:auth` 15 ข้อ + `next dev` กับ PGlite (redirect, สิทธิ์ 3 role, open redirect) | เฟส 0 ที่เหลือ AD-003 – AD-006 ต้องมีคนสร้าง Supabase/R2/Vercel/Station key · โค้ดถัดไป AD-113/114/115 หรือ AD-101 |
 | 2026-11-17 | Claude (กับ Ahanthrik) | AD-113 โหลดสื่อได้เฉพาะใน manifest · AD-114 play log กรอง creative + ตอบ `rejected` · AD-115 `pnpm test` 30 ข้อ + CI | แจ้งทีมแอป Android: play-logs ตอบ `{accepted, rejected}` แล้ว (AD-206) · งานถัดไปที่ไม่ต้องรอ infra: AD-101 จัดการผู้ใช้ (+ role `ad_approver` ตาม D-8) |
 | 2026-11-17 | Claude (กับ Ahanthrik) | D-3: โครงการนำร่อง = จุฬาลงกรณ์มหาวิทยาลัย → AD-404 รอเริ่ม | ค้าง D-5 (ระดับเสียง/ขนาดไฟล์), D-6 |
+| 2026-11-17 | Claude (กับ Ahanthrik) | AD-004 สร้าง bucket R2 + CORS (ค้าง API token/billing alert) · AD-101 จัดการผู้ใช้ + role `ad_approver` + บังคับเปลี่ยนรหัสชั่วคราว (migration `0001`) · `pnpm test` 43 ข้อ + ทดสอบบน `next dev` | ต้องรัน `pnpm db:migrate` เมื่อมี Supabase (0000 + 0001) · งานถัดไปที่ไม่ต้องรอ infra: AD-105 ผู้ลงโฆษณา, AD-102 โครงการ |

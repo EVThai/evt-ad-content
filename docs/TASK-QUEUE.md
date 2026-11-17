@@ -24,7 +24,7 @@
 
 | # | งาน | ขนาด | ขึ้นกับ | สถานะ | หมายเหตุ |
 |---|---|---|---|---|---|
-| AD-101 | จัดการผู้ใช้ + ผูก project_admin กับโครงการ | M | AD-008 | รอเริ่ม | |
+| AD-101 | จัดการผู้ใช้ + ผูก project_admin กับโครงการ | M | AD-008 | เสร็จ | 2026-11-17 · หน้า `/users` + API `/api/admin/users` (สร้าง/แก้ role-โครงการ/เปิดปิด/รีเซ็ตรหัส) · role `ad_approver` (D-8) + `must_change_password` (migration `0001`) · หน้า `/account/password` + บังคับเปลี่ยนรหัสชั่วคราว · `tests/users.test.mts` 13 ข้อ |
 | AD-102 | หน้าโครงการ (อ่านจาก `project_refs`) + ตั้งค่า: หมวดที่ห้าม, ต้องอนุมัติโฆษณา, สัดส่วนคอนเทนต์โครงการ | M | AD-101 | รอเริ่ม | |
 | AD-103 | คลังสื่อ: อัปโหลดตรงเข้า R2 (presigned PUT) + คำนวณ sha256 ใน browser + `complete` | L | AD-008 | รอเริ่ม | API มีแล้ว · เพิ่ม HeadObject ตรวจขนาดจริง (TODO ใน `admin-media.ts`) |
 | AD-104 | ตรวจสเปกไฟล์ใน browser (ความยาว/ความละเอียดจาก `<video>`/`<audio>` metadata) | M | AD-103, D-5 | รอเริ่ม | D-5: ยาวสูงสุด 30 s · 1920×1080 แนวนอน |
@@ -32,7 +32,7 @@
 | AD-106 | แคมเปญ CRUD: ประเภท, หมวด, ช่วงวันที่, ช่วงเวลา/วันในสัปดาห์, จำกัดรอบต่อชั่วโมง | L | AD-102, AD-105 | รอเริ่ม | project_admin สร้างได้เฉพาะ `project_pr` ของโครงการตัวเอง |
 | AD-107 | Creative ต่อช่องทาง (announcer_audio / announcer_screen / smart_sign) + ข้อความวิ่ง | M | AD-103, AD-106 | รอเริ่ม | |
 | AD-108 | Target: โครงการ → สาย → ป้าย → อุปกรณ์ (เลือกจาก refs) | M | AD-106 | รอเริ่ม | |
-| AD-109 | Workflow สถานะ draft → review → approved / rejected, paused, ended | M | AD-106, D-8 | รอเริ่ม | D-8: ผู้อนุมัติ = role ใหม่ `ad_approver` → เพิ่มใน `USER_ROLES` + enum `user_role` + migration |
+| AD-109 | Workflow สถานะ draft → review → approved / rejected, paused, ended | M | AD-106, D-8 | รอเริ่ม | D-8: ผู้อนุมัติ = role `ad_approver` (เพิ่มแล้วใน AD-101) |
 | AD-110 | กล่องอนุมัติของ project_admin (โฆษณา network_ad ที่ target โครงการตัวเอง) | M | AD-109, D-4 | รอเริ่ม | D-4: ค่าเริ่มต้น "ต้องอนุมัติ" = เปิด |
 | AD-111 | ลงทะเบียนอุปกรณ์ + ออก device key (แสดงครั้งเดียว) + หมุน key | M | AD-102 | รอเริ่ม | |
 | AD-112 | หน้า "ดูตัวอย่าง manifest" ของอุปกรณ์ (เรียก `buildManifest`) | S | AD-111 | รอเริ่ม | ใช้ตรวจกฎก่อนส่งจริง |

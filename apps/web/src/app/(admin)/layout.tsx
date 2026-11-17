@@ -25,6 +25,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           <span className="truncate">
             {user.displayName} <span className="text-slate-500">· {ROLE_LABELS[user.role]}</span>
           </span>
+          <Link href="/account/password" className="text-slate-600 underline hover:text-slate-900">
+            เปลี่ยนรหัสผ่าน
+          </Link>
           <LogoutButton />
         </header>
         <main className="mx-auto max-w-6xl p-4 md:p-8">{children}</main>

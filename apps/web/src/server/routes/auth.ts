@@ -12,12 +12,14 @@ import {
   SESSION_TTL_MS,
   createSession,
   destroySession,
+  destroyUserSessions,
   loadSessionUser,
   requireAdmin,
   sessionCookieOptions,
   type AdminEnv,
 } from "../auth";
 import { sha256Hex } from "../crypto";
+import { PASSWORD_MAX, hashPassword, passwordProblem } from "../password";
 
 const LOGIN_MAX_FAILS = 5;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
@@ -41,7 +43,12 @@ export const authRoutes = new Hono<AdminEnv>()
 
     const db = getDb();
     const [user] = await db
-      .select({ id: schema.users.id, passwordHash: schema.users.passwordHash, active: schema.users.active })
+      .select({
+        id: schema.users.id,
+        passwordHash: schema.users.passwordHash,
+        active: schema.users.active,
+        mustChangePassword: schema.users.mustChangePassword,
+      })
       .from(schema.users)
       .where(eq(schema.users.email, email))
       .limit(1);
@@ -56,6 +63,30 @@ export const authRoutes = new Hono<AdminEnv>()
     await db.update(schema.users).set({ lastLoginAt: new Date() }).where(eq(schema.users.id, user.id));
     await audit({ userId: user.id, action: "login", entity: "auth", entityId: emailKey });
     setCookie(c, SESSION_COOKIE, token, sessionCookieOptions(SESSION_TTL_MS / 1000));
+    return c.json({ ok: true, mustChangePassword: user.mustChangePassword });
+  })
+
+  // เปลี่ยนรหัสของตัวเอง — ออกจากระบบเครื่องอื่นทั้งหมด (เก็บ session ปัจจุบันไว้)
+  .post("/password", requireAdmin(undefined, { allowMustChangePassword: true }), async (c) => {
+    const parsed = z
+      .object({ current: z.string().min(1).max(PASSWORD_MAX), next: z.string().min(1).max(PASSWORD_MAX) })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: "invalid_body" }, 400);
+    const { current, next } = parsed.data;
+    const me = c.get("user");
+    const db = getDb();
+    const [row] = await db.select({ hash: schema.users.passwordHash }).from(schema.users).where(eq(schema.users.id, me.id));
+    if (!row || !(await bcrypt.compare(current, row.hash))) return c.json({ error: "current_password_incorrect" }, 400);
+    if (next === current) return c.json({ error: "same_as_current", message: "รหัสผ่านใหม่ต้องไม่ซ้ำรหัสเดิม" }, 400);
+    const problem = passwordProblem(next, me.email);
+    if (problem) return c.json({ error: "weak_password", message: problem }, 400);
+
+    await db
+      .update(schema.users)
+      .set({ passwordHash: await hashPassword(next), mustChangePassword: false })
+      .where(eq(schema.users.id, me.id));
+    await destroyUserSessions(me.id, getCookie(c, SESSION_COOKIE));
+    await audit({ userId: me.id, action: "change_password", entity: "auth" });
     return c.json({ ok: true });
   })
 
@@ -70,7 +101,13 @@ export const authRoutes = new Hono<AdminEnv>()
     return c.json({ ok: true });
   })
 
-  .get("/me", requireAdmin(), (c) => {
+  .get("/me", requireAdmin(undefined, { allowMustChangePassword: true }), (c) => {
     const u = c.get("user");
-    return c.json({ id: u.id, displayName: u.displayName, role: u.role, projectCodes: u.projectCodes });
+    return c.json({
+      id: u.id,
+      displayName: u.displayName,
+      role: u.role,
+      projectCodes: u.projectCodes,
+      mustChangePassword: u.mustChangePassword,
+    });
   });

@@ -111,6 +111,8 @@ export const users = pgTable("users", {
   passwordHash: text("password_hash").notNull(),
   role: userRole("role").notNull(),
   active: boolean("active").notNull().default(true),
+  /** true = ใช้รหัสชั่วคราวอยู่ (สร้างใหม่/รีเซ็ต) — ต้องตั้งรหัสใหม่ก่อนใช้เมนูอื่น */
+  mustChangePassword: boolean("must_change_password").notNull().default(false),
   lastLoginAt: ts("last_login_at"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
