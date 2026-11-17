@@ -5,9 +5,9 @@
 ## 1. สถานะ ณ 2026-11-17
 
 - มีโครงรีโปครบ: schema 20 ตาราง + migration `packages/db/drizzle/0000_init.sql`, API อุปกรณ์, API อัปโหลดสื่อ, cron, ตรรกะ manifest
-- ผ่าน `pnpm check-types`, `next build` และ `pnpm test` (93 ข้อ, หัวข้อ 6) · CI รันทุก push/PR
+- ผ่าน `pnpm check-types`, `next build` และ `pnpm test` (110 ข้อ, หัวข้อ 6) · CI รันทุก push/PR · migration ถึง `0004`
 - Git: remote `origin` = https://github.com/ahanthrik/evt-ad-content (branch `main`)
-- **หลังบ้านเฟส 1 ครบ (AD-101 – AD-115):** ผู้ใช้, โครงการ, คลังสื่อ, ผู้ลงโฆษณา, แคมเปญ (ข้อมูล/สื่อ/พื้นที่/workflow), กล่องอนุมัติของโครงการ, อุปกรณ์ + key, ดูตัวอย่าง manifest
+- **หลังบ้านเฟส 1 ครบ (AD-101 – AD-115)** + รายงาน PoP (AD-401), สถานะอุปกรณ์ (AD-402), ลบ object R2 (AD-403), ประกาศฉุกเฉินฝั่งหลังบ้าน (AD-207): ผู้ใช้, โครงการ, คลังสื่อ, ผู้ลงโฆษณา, แคมเปญ (ข้อมูล/สื่อ/พื้นที่/workflow), กล่องอนุมัติของโครงการ, อุปกรณ์ + key, ดูตัวอย่าง manifest
 - R2 bucket `evt-ad-media` สร้างแล้ว (AD-004) แต่ยังไม่มี API token → ยังไม่เคยอัปโหลดเข้า R2 จริง
 - **ยังไม่มี:** Supabase/Vercel จริง (AD-003, AD-005, AD-006) · ทดสอบกับ PGlite และ `next dev` + PGlite เท่านั้น
 
@@ -106,14 +106,25 @@ pnpm --filter @evt/ad-db create-admin
 - บัญชีที่สร้าง/รีเซ็ตโดย super_admin (และจาก `create-admin`) ใช้รหัสชั่วคราว → API หลังบ้านตอบ 403 `password_change_required` และหน้าเว็บพาไป `/account/password` จนกว่าจะเปลี่ยนรหัส · route ใหม่ที่ต้องใช้ได้ระหว่างนั้นต้องตั้ง `allowMustChangePassword`
 - หน้าใหม่ในหลังบ้าน: วางใน `src/app/(admin)/` → เพิ่มใน `NAV` → เรียก `requireSection(href)` ต้นหน้า (ไม่มีสิทธิ์ = 404)
 
+### 5.1 สิ่งที่แอปบนอุปกรณ์ (evt-station-announcer) ต้องรู้ — สเปกเต็มที่ `packages/shared/src/manifest.ts`
+
+| เรื่อง | รายละเอียด | งานฝั่งแอป |
+|---|---|---|
+| ยืนยันตัวตน | header `x-device-key` — key ออกจากหน้า `/devices` (แสดงครั้งเดียว, หมุนได้) · ปิดใช้/หมุน key → 401 | AD-201 |
+| manifest | `GET /api/device/manifest` + `If-None-Match` → 304 · ส่ง `x-app-version` มาด้วย (แสดงในหน้าอุปกรณ์) · ถามทุก ~15 นาที (เกิน 30 นาที = หลุด, เกิน 6 ชม. = เตือน) | AD-202 |
+| ดาวน์โหลดสื่อ | `GET /api/device/media/:id` → 302 ไป R2 · ได้เฉพาะสื่อที่อยู่ใน manifest ของเครื่องนั้น (นอกนั้น 404) · ตรวจ sha256 หลังโหลด | AD-203 |
+| play log | `POST /api/device/play-logs` ≤ 500/ชุด · ตอบ `{accepted, rejected: [clientLogId]}` — **rejected = ลบทิ้งได้ ไม่ต้องส่งซ้ำ** (creative ไม่มี/ไม่ใช่ของโครงการ) | AD-206 |
+| ประกาศฉุกเฉิน | manifest มี `emergencies[]` (ช่องใหม่ — ไม่มีประกาศ = `[]`, ETag เดิมไม่เปลี่ยน) · FCM data `{type:"sync", reason:"emergency"\|"emergency_cancel", id}` = ให้ sync manifest ทันที (push ไม่มีข้อความ) · เสียงตามสาย: TTS ทันทีเมื่อเห็น id ใหม่ แล้วซ้ำทุก `repeatEveryMin` จน `expiresAt` | AD-207 |
+
 ## 6. TODO ที่ทิ้งไว้ในโค้ด
 
 | ที่ | เรื่อง | งาน |
 |---|---|---|
 | `server/manifest.ts` | เสียงตามสาย + target ระดับสาย ยังปล่อยผ่านทั้งโครงการ | AD-501 |
 | `routes/auth.ts` | การล็อก 15 นาทีต่ออีเมลอาจถูกใช้กันเจ้าของบัญชีไม่ให้ login ได้ | — |
+| `server/device-status.ts` | เตือนอุปกรณ์เงียบแสดงในหน้าเว็บเท่านั้น — ยังไม่ส่งออกนอกระบบ (อีเมล/LINE รอเลือกช่องทาง) | AD-402 |
 
-Test (`apps/web/tests/`, รันด้วย PGlite + migration จริง ไม่ต้องมี Postgres/R2): หนึ่งไฟล์ต่อเรื่อง (manifest, auth, users, projects, advertisers, media, media-spec, campaigns, creatives, targets, workflow, approvals, devices, device) · หลายไฟล์ตรวจ "ผลต่อ manifest" ด้วย · R2 ใช้ stub ผ่าน `storage` · ตัวช่วยสร้าง DB อยู่ที่ `tests/helpers/db.mts` · CI (`.github/workflows/ci.yml`) รัน `check-types` + `test` ทุก push/PR
+Test (`apps/web/tests/`, รันด้วย PGlite + migration จริง ไม่ต้องมี Postgres/R2): หนึ่งไฟล์ต่อเรื่อง (manifest, auth, users, projects, advertisers, media, media-spec, campaigns, creatives, targets, workflow, approvals, devices, device, reports, jobs, emergency, fcm) · หลายไฟล์ตรวจ "ผลต่อ manifest" ด้วย · R2 ใช้ stub ผ่าน `storage` · ตัวช่วยสร้าง DB อยู่ที่ `tests/helpers/db.mts` · CI (`.github/workflows/ci.yml`) รัน `check-types` + `test` ทุก push/PR
 
 ## 7. ข้อควรระวัง
 
@@ -143,3 +154,4 @@ Test (`apps/web/tests/`, รันด้วย PGlite + migration จริง �
 | 2026-11-17 | Claude (กับ Ahanthrik) | D-3: โครงการนำร่อง = จุฬาลงกรณ์มหาวิทยาลัย → AD-404 รอเริ่ม | ค้าง D-5 (ระดับเสียง/ขนาดไฟล์), D-6 |
 | 2026-11-17 | Claude (กับ Ahanthrik) | AD-004 สร้าง bucket R2 + CORS (ค้าง API token/billing alert) · AD-101 จัดการผู้ใช้ + role `ad_approver` + บังคับเปลี่ยนรหัสชั่วคราว (migration `0001`) · `pnpm test` 43 ข้อ + ทดสอบบน `next dev` | ต้องรัน `pnpm db:migrate` เมื่อมี Supabase (0000 + 0001) · งานถัดไปที่ไม่ต้องรอ infra: AD-105 ผู้ลงโฆษณา, AD-102 โครงการ |
 | 2026-11-17 | Claude (กับ Ahanthrik) | เฟส 1 ครบ: AD-102 โครงการ · AD-105 ผู้ลงโฆษณา · AD-103 คลังสื่อ · AD-104 สเปกไฟล์ · AD-106 แคมเปญ · AD-107 สื่อในแคมเปญ · AD-108 พื้นที่ · AD-109 workflow (migration `0002`) · AD-110 กล่องอนุมัติ · AD-111 อุปกรณ์ · AD-112 ดูตัวอย่าง manifest · `pnpm test` 93 ข้อ + เปิดทุกหน้าบน `next dev` แล้ว 200 | ขอยืนยันการตีความ D-5 (16:9, 1280×720–1920×1080) · ทดสอบอัปโหลด R2 จริงเมื่อมี token · ต่อ AD-403 |
+| 2026-11-17 | Claude (กับ Ahanthrik) | AD-403 purge-media (migration `0003`) · AD-401 รายงาน PoP + CSV · AD-402 สถานะอุปกรณ์ + เตือนหน้าแรก · AD-207 ประกาศฉุกเฉินฝั่งหลังบ้าน + FCM (migration `0004`) · `pnpm test` 110 ข้อ · หัวข้อ 5.1 สรุปสัญญากับแอป | ไม่ได้แตะ evt-station-announcer (มีงานค้างไม่ commit บน branch `feature/provided-by-footer`) · เฟส 4 ต้องตัดสินใจเชิงธุรกิจก่อน |
