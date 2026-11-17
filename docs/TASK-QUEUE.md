@@ -11,7 +11,7 @@
 | # | งาน | ขนาด | ขึ้นกับ | สถานะ | หมายเหตุ |
 |---|---|---|---|---|---|
 | AD-001 | Scaffold monorepo, schema, migration `0000_init`, API อุปกรณ์/อัปโหลด/cron, ตรรกะ manifest | L | — | เสร็จ | 2026-11-17 · type-check + `next build` ผ่าน · smoke test manifest ผ่าน (ดู HANDOFF) |
-| AD-002 | `git init` + push ขึ้น remote ขององค์กร | S | AD-001 | รอเริ่ม | |
+| AD-002 | `git init` + push ขึ้น remote | S | AD-001 | กำลังทำ | 2026-11-17 init + commit แรก + remote `origin` = github.com/ahanthrik/evt-ad-content แล้ว · เหลือ `git push -u origin main` จากเครื่องที่ login GitHub |
 | AD-003 | สร้าง Supabase project (Singapore, ปิด Data API/RLS อัตโนมัติ) → migrate → `scripts/supabase-setup.sql` → `seed.sql` | S | AD-002 | รอเริ่ม | ทำตาม evt-office `docs/VERCEL-SUPABASE.md` |
 | AD-004 | สร้าง R2 bucket `evt-ad-media` (private, location hint APAC) + API token เฉพาะ bucket + CORS ให้โดเมนหลังบ้าน | S | — | รอเริ่ม | ตั้ง billing alert (O-5) |
 | AD-005 | สร้าง Vercel project (Root `apps/web`, region `sin1`) + env ตาม `.env.example` | S | AD-003, AD-004 | รอเริ่ม | ตรวจ `/api/health` |

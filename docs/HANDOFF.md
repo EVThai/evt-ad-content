@@ -6,7 +6,8 @@
 
 - มีโครงรีโปครบ: schema 20 ตาราง + migration `packages/db/drizzle/0000_init.sql`, API อุปกรณ์, API อัปโหลดสื่อ, cron, ตรรกะ manifest
 - ผ่าน `pnpm check-types` และ `next build` แล้ว · ตรรกะ manifest ผ่าน smoke test (หัวข้อ 6)
-- **ยังไม่มี:** git repo, Supabase/Vercel/R2 จริง, หน้า login และหน้าหลังบ้าน (มีหน้าแรกชั่วคราว) — เริ่มที่ AD-002
+- Git: remote `origin` = https://github.com/ahanthrik/evt-ad-content (branch `main`) — ยังไม่ได้ push (AD-002)
+- **ยังไม่มี:** Supabase/Vercel/R2 จริง, หน้า login และหน้าหลังบ้าน (มีหน้าแรกชั่วคราว) — เริ่มที่ AD-002
 
 ## 2. เริ่มต้นบนเครื่อง
 
@@ -17,6 +18,7 @@ copy apps\web\.env.example apps\web\.env.local   # แก้ค่าให้�
 pnpm db:migrate                                   # ใช้ MIGRATION_DATABASE_URL (Session pooler 5432)
 pnpm dev                                          # http://localhost:3010 · API ที่ /api/health
 pnpm check-types
+pnpm --filter @evt/ad-web smoke:manifest        # ตรวจกฎ manifest ด้วย PGlite
 ```
 
 ตั้งค่า Supabase ครั้งแรก: SQL Editor → `packages/db/scripts/supabase-setup.sql` (แก้รหัสผ่าน `evt_app` ก่อน) → `seed.sql` → (ถ้าไม่ใช้ Vercel Cron) `cron.sql`
