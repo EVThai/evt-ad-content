@@ -1,0 +1,21 @@
+{
+  "name": "evt-ad-content",
+  "private": true,
+  "scripts": {
+    "build": "turbo run build",
+    "dev": "turbo run dev",
+    "lint": "turbo run lint",
+    "check-types": "turbo run check-types",
+    "db:generate": "pnpm --filter @evt/ad-db db:generate",
+    "db:migrate": "pnpm --filter @evt/ad-db db:migrate",
+    "db:studio": "pnpm --filter @evt/ad-db db:studio"
+  },
+  "devDependencies": {
+    "turbo": "^2.11.11",
+    "typescript": "catalog:"
+  },
+  "packageManager": "pnpm@11.27.1",
+  "engines": {
+    "node": ">=22.13"
+  }
+}

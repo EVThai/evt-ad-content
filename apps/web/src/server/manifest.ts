@@ -1,0 +1,162 @@
+// สร้าง manifest ของอุปกรณ์หนึ่งเครื่อง — กฎว่าคอนเทนต์ไหนขึ้นที่ไหน อยู่ที่ไฟล์นี้ที่เดียว
+// MVP: คำนวณทุกครั้งที่อุปกรณ์ถาม (ตอบ 304 ถ้า ETag ตรง) · ถ้าโหลดสูงค่อยเก็บผลไว้ในตาราง/แคช
+import { and, eq, gt, inArray, isNull, lte, or } from "drizzle-orm";
+import type { Db } from "@evt/ad-db";
+import { schema } from "@evt/ad-db";
+import { DEVICE_CHANNELS, PLAY_PRIORITY, type DeviceManifest, type ManifestItem } from "@evt/ad-shared";
+import { sha256Hex } from "./crypto";
+import type { DeviceRow } from "./device-auth";
+
+const s = schema;
+
+export async function buildManifest(db: Db, device: DeviceRow, now = new Date()) {
+  const project = device.projectCode;
+
+  // 1) แคมเปญที่อยู่ในช่วงเวลาและอนุมัติแล้ว + มี target ในโครงการของอุปกรณ์
+  const rows = await db
+    .select({ campaign: s.campaigns, target: s.campaignTargets })
+    .from(s.campaignTargets)
+    .innerJoin(s.campaigns, eq(s.campaigns.id, s.campaignTargets.campaignId))
+    .where(
+      and(
+        eq(s.campaignTargets.projectCode, project),
+        eq(s.campaigns.status, "approved"),
+        lte(s.campaigns.startsAt, now),
+        or(isNull(s.campaigns.endsAt), gt(s.campaigns.endsAt, now)),
+      ),
+    );
+
+  // 2) กฎของโครงการ
+  const [settings] = await db.select().from(s.projectSettings).where(eq(s.projectSettings.projectCode, project));
+  const requireApproval = settings?.requireAdApproval ?? true;
+  const blocked = new Set(
+    (
+      await db
+        .select({ code: s.projectCategoryBlocks.categoryCode })
+        .from(s.projectCategoryBlocks)
+        .where(eq(s.projectCategoryBlocks.projectCode, project))
+    ).map((r) => r.code),
+  );
+  const approved = new Set(
+    (
+      await db
+        .select({ id: s.campaignProjectApprovals.campaignId })
+        .from(s.campaignProjectApprovals)
+        .where(and(eq(s.campaignProjectApprovals.projectCode, project), eq(s.campaignProjectApprovals.status, "approved")))
+    ).map((r) => r.id),
+  );
+
+  // จอป้าย: สายที่ผ่านป้ายนี้ (ใช้ตัดสิน target ระดับสาย)
+  const routesAtStop = new Set<number>();
+  if (device.type === "smart_sign" && device.stopId != null) {
+    const rs = await db
+      .select({ routeId: s.routeStopRefs.routeId })
+      .from(s.routeStopRefs)
+      .where(eq(s.routeStopRefs.stopId, device.stopId));
+    rs.forEach((r) => routesAtStop.add(r.routeId));
+  }
+
+  // 3) กรองตามกฎ แล้วรวม target ของแต่ละแคมเปญ
+  type Picked = { campaign: (typeof rows)[number]["campaign"]; geofenceStops: Set<number>; wholeArea: boolean };
+  const picked = new Map<string, Picked>();
+  for (const { campaign: c, target: t } of rows) {
+    if (c.kind === "project_pr" && c.ownerProjectCode !== project) continue;
+    if (c.kind === "network_ad") {
+      if (c.categoryCode && blocked.has(c.categoryCode)) continue;
+      if (requireApproval && !approved.has(c.id)) continue;
+    }
+    if (t.deviceId && t.deviceId !== device.id) continue;
+
+    let stopForGeofence: number | null = null;
+    if (device.type === "smart_sign") {
+      if (t.stopId != null && t.stopId !== device.stopId) continue;
+      if (t.routeId != null && !routesAtStop.has(t.routeId)) continue;
+    } else if (t.stopId != null) {
+      // เสียงตามสาย: target ระดับป้าย = เล่นเมื่อรถเข้าใกล้ป้ายนั้น
+      stopForGeofence = t.stopId;
+    }
+    // TODO: เสียงตามสาย + target ระดับสาย — ต้องรู้ว่ารถวิ่งสายไหน (จาก fleet) ตอนนี้ปล่อยผ่านทั้งโครงการ
+
+    const p = picked.get(c.id) ?? { campaign: c, geofenceStops: new Set<number>(), wholeArea: false };
+    if (stopForGeofence != null) p.geofenceStops.add(stopForGeofence);
+    else p.wholeArea = true;
+    picked.set(c.id, p);
+  }
+  if (picked.size === 0) return finalize(device, [], now);
+
+  // 4) creative ตามช่องทางของอุปกรณ์ + สื่อที่อัปโหลดเสร็จแล้ว
+  const creativeRows = await db
+    .select({ creative: s.creatives, media: s.mediaAssets })
+    .from(s.creatives)
+    .leftJoin(s.mediaAssets, eq(s.mediaAssets.id, s.creatives.mediaId))
+    .where(
+      and(
+        inArray(s.creatives.campaignId, [...picked.keys()]),
+        inArray(s.creatives.channel, [...DEVICE_CHANNELS[device.type]]),
+        eq(s.creatives.active, true),
+      ),
+    );
+
+  const items: ManifestItem[] = [];
+  for (const { creative: cr, media: m } of creativeRows) {
+    const p = picked.get(cr.campaignId)!;
+    const c = p.campaign;
+    if (cr.mediaId && (!m || m.deletedAt || !m.sha256)) continue; // สื่อยังไม่พร้อม/ถูกลบ
+    if (!cr.mediaId && !cr.text) continue;
+    const useGeofence = !p.wholeArea && p.geofenceStops.size > 0;
+    items.push({
+      creativeId: cr.id,
+      campaignId: c.id,
+      campaignKind: c.kind,
+      channel: cr.channel,
+      priority: c.kind === "system" ? PLAY_PRIORITY.emergency : PLAY_PRIORITY[c.kind],
+      media: m
+        ? {
+            mediaId: m.id,
+            kind: m.kind,
+            mime: m.mime,
+            bytes: m.bytes,
+            sha256: m.sha256!,
+            durationMs: m.durationMs,
+            gainDb: m.gainDb,
+          }
+        : null,
+      text: cr.text,
+      lang: cr.lang,
+      window: {
+        startsAt: c.startsAt.toISOString(),
+        endsAt: c.endsAt?.toISOString() ?? null,
+        dailyStart: c.dailyStart,
+        dailyEnd: c.dailyEnd,
+        daysOfWeek: c.daysOfWeek,
+      },
+      maxPlaysPerHour: c.maxPlaysPerHour,
+      geofence: useGeofence ? { stopIds: [...p.geofenceStops].sort((a, b) => a - b), radiusM: c.geofenceRadiusM ?? 300 } : null,
+    });
+  }
+  items.sort((a, b) => a.priority - b.priority || a.creativeId.localeCompare(b.creativeId));
+  return finalize(device, items, now);
+}
+
+function finalize(device: DeviceRow, items: ManifestItem[], now: Date) {
+  const manifest: DeviceManifest = {
+    schemaVersion: 1,
+    generatedAt: now.toISOString(),
+    device: { id: device.id, type: device.type, projectCode: device.projectCode },
+    items,
+  };
+  // ETag ไม่รวม generatedAt — เปลี่ยนเฉพาะเมื่อเนื้อหาเปลี่ยน
+  const etag = `"${sha256Hex(JSON.stringify({ d: manifest.device, items })).slice(0, 32)}"`;
+  return { manifest, etag };
+}
+
+// ใช้ในงานอื่น (เช่น ลบสื่อ) — มีแคมเปญที่ยังใช้งานสื่อนี้อยู่ไหม
+export async function mediaInUse(db: Db, mediaId: string) {
+  const r = await db
+    .select({ id: s.creatives.id })
+    .from(s.creatives)
+    .innerJoin(s.campaigns, eq(s.campaigns.id, s.creatives.campaignId))
+    .where(and(eq(s.creatives.mediaId, mediaId), inArray(s.campaigns.status, ["draft", "review", "approved", "paused"])))
+    .limit(1);
+  return r.length > 0;
+}

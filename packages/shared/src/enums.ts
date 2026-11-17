@@ -1,0 +1,48 @@
+// ค่า enum ที่ใช้ร่วมกันระหว่าง DB, API และแอปบนอุปกรณ์ — แก้ที่นี่ที่เดียว
+
+/** ประเภทอุปกรณ์ที่เล่นคอนเทนต์ */
+export const DEVICE_TYPES = ["announcer", "smart_sign"] as const;
+export type DeviceType = (typeof DEVICE_TYPES)[number];
+
+/** ช่องทางที่ creative ถูกทำมาให้ (หนึ่งแคมเปญมีได้หลายช่องทาง) */
+export const CHANNELS = ["announcer_audio", "announcer_screen", "smart_sign"] as const;
+export type Channel = (typeof CHANNELS)[number];
+
+/** ช่องทางที่อุปกรณ์แต่ละประเภทเล่นได้ */
+export const DEVICE_CHANNELS: Record<DeviceType, readonly Channel[]> = {
+  announcer: ["announcer_audio", "announcer_screen"],
+  smart_sign: ["smart_sign"],
+};
+
+/**
+ * ประเภทแคมเปญตามเจ้าของ
+ * - network_ad: โฆษณาเชิงพาณิชย์ ลงได้หลายโครงการ (ต้องผ่าน category blocklist + การอนุมัติของโครงการ)
+ * - project_pr: คอนเทนต์ของโครงการเอง (วิดีโอแนะนำ/ประชาสัมพันธ์) เล่นได้เฉพาะโครงการเจ้าของ
+ * - system: ประกาศจาก EVT เช่น ความปลอดภัย/ฉุกเฉิน — override ได้ทุกโครงการ
+ */
+export const CAMPAIGN_KINDS = ["network_ad", "project_pr", "system"] as const;
+export type CampaignKind = (typeof CAMPAIGN_KINDS)[number];
+
+export const CAMPAIGN_STATUSES = ["draft", "review", "approved", "paused", "ended", "rejected"] as const;
+export type CampaignStatus = (typeof CAMPAIGN_STATUSES)[number];
+
+export const APPROVAL_STATUSES = ["pending", "approved", "rejected"] as const;
+export type ApprovalStatus = (typeof APPROVAL_STATUSES)[number];
+
+export const MEDIA_KINDS = ["video", "image", "audio"] as const;
+export type MediaKind = (typeof MEDIA_KINDS)[number];
+
+export const USER_ROLES = ["super_admin", "sales", "project_admin"] as const;
+export type UserRole = (typeof USER_ROLES)[number];
+
+/**
+ * ลำดับความสำคัญตอนเล่น (ตัวเลขน้อย = สำคัญกว่า)
+ * ประกาศชื่อสถานี (TTS ในแอป) อยู่ระดับ 2 — ไม่ได้มาจากระบบนี้ แต่แอปต้องให้มันตัดโฆษณาเสมอ
+ */
+export const PLAY_PRIORITY = {
+  emergency: 1,
+  station_announcement: 2,
+  project_pr: 3,
+  network_ad: 4,
+  filler: 5,
+} as const;

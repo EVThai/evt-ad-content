@@ -1,0 +1,11 @@
+# CLAUDE.md
+
+ไฟล์นำทาง — ข้อเท็จจริงอยู่ข้างโค้ด อย่าคัดลอกมาไว้ที่นี่
+
+- เริ่มที่ `docs/HANDOFF.md` (แผนที่โค้ด, API, กติกา, TODO) แล้วหยิบงานจาก `docs/TASK-QUEUE.md`
+- อัปเดตสถานะใน `docs/TASK-QUEUE.md` และบันทึกท้าย `docs/HANDOFF.md` ทุกครั้งที่เริ่ม/เสร็จงาน
+- Schema ต้นฉบับ: `packages/db/src/drizzle/schema.ts` · สเปก manifest (สัญญากับแอป Android): `packages/shared/src/manifest.ts`
+- กฎว่าคอนเทนต์ไหนขึ้นที่ไหน: `apps/web/src/server/manifest.ts` — แก้แล้วต้องรัน smoke/test ของ manifest
+- ข้อมูลโครงการ/สาย/ป้าย เป็นของ evt-fleet-mangement — ห้ามแก้ที่นี่
+- PDPA: ห้ามเก็บข้อมูลผู้โดยสาร/พิกัดดิบ/ผู้ติดต่อผู้ลงโฆษณา · ห้ามส่งข้อมูลส่วนบุคคลออกนอกองค์กร
+- หน่วยทั้งหมดเป็น metric

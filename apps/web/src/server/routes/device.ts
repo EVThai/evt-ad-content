@@ -1,0 +1,68 @@
+// API สำหรับอุปกรณ์ (แอปเสียงตามสาย / จอป้าย) — ยืนยันตัวตนด้วย x-device-key
+import { and, eq, isNull } from "drizzle-orm";
+import { Hono } from "hono";
+import { getDb, schema } from "@evt/ad-db";
+import { playLogBatchSchema } from "@evt/ad-shared";
+import { requireDevice, type DeviceEnv } from "../device-auth";
+import { buildManifest } from "../manifest";
+import { presignDownload } from "../r2";
+
+export const deviceRoutes = new Hono<DeviceEnv>()
+  .use(requireDevice)
+
+  // manifest — ส่ง If-None-Match มาด้วย → 304 ถ้าไม่มีอะไรเปลี่ยน
+  .get("/manifest", async (c) => {
+    const db = getDb();
+    const device = c.get("device");
+    const { manifest, etag } = await buildManifest(db, device);
+    await db
+      .update(schema.devices)
+      .set({ lastSeenAt: new Date(), lastManifestEtag: etag, appVersion: c.req.header("x-app-version") ?? device.appVersion })
+      .where(eq(schema.devices.id, device.id));
+    c.header("ETag", etag);
+    c.header("Cache-Control", "private, no-cache");
+    if (c.req.header("if-none-match") === etag) return c.body(null, 304);
+    return c.json(manifest);
+  })
+
+  // ดาวน์โหลดสื่อ — redirect ไป R2 presigned URL (อุปกรณ์ต้องตรวจ sha256 หลังโหลดเสร็จ)
+  .get("/media/:id", async (c) => {
+    const id = c.req.param("id");
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return c.json({ error: "not_found" }, 404);
+    const [m] = await getDb()
+      .select({ key: schema.mediaAssets.r2Key })
+      .from(schema.mediaAssets)
+      .where(and(eq(schema.mediaAssets.id, id), isNull(schema.mediaAssets.deletedAt)))
+      .limit(1);
+    if (!m) return c.json({ error: "not_found" }, 404);
+    // TODO: ตรวจว่าสื่อนี้อยู่ใน manifest ของอุปกรณ์นี้ (กันอุปกรณ์โหลดสื่อของโครงการอื่น)
+    return c.redirect(await presignDownload(m.key), 302);
+  })
+
+  // proof-of-play — ส่งเป็นชุด, ส่งซ้ำได้ (dedupe ด้วย device_id + client_log_id)
+  .post("/play-logs", async (c) => {
+    const parsed = playLogBatchSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues.slice(0, 5) }, 400);
+    const device = c.get("device");
+    const values = parsed.data.logs.map((l) => ({
+      deviceId: device.id,
+      clientLogId: l.clientLogId,
+      creativeId: l.creativeId,
+      startedAt: new Date(l.startedAt),
+      playedMs: l.playedMs,
+      completed: l.completed,
+      nearStopId: l.nearStopId ?? null,
+    }));
+    // TODO: creative ที่ไม่มีในระบบจะทำให้ทั้งชุด fail (FK) — กรองก่อน insert เมื่อทำจริง
+    await getDb().insert(schema.playLogs).values(values).onConflictDoNothing();
+    return c.json({ accepted: values.length });
+  })
+
+  // FCM token สำหรับประกาศฉุกเฉิน
+  .put("/fcm-token", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { token?: unknown } | null;
+    const token = typeof body?.token === "string" ? body.token.trim() : "";
+    if (!token || token.length > 4096) return c.json({ error: "invalid_body" }, 400);
+    await getDb().update(schema.devices).set({ fcmToken: token }).where(eq(schema.devices.id, c.get("device").id));
+    return c.json({ ok: true });
+  });

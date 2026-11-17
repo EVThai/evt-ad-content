@@ -1,0 +1,29 @@
+{
+  "name": "@evt/ad-db",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": { "types": "./src/drizzle/index.ts", "default": "./src/drizzle/index.ts" },
+    "./schema": { "types": "./src/drizzle/schema.ts", "default": "./src/drizzle/schema.ts" }
+  },
+  "scripts": {
+    "check-types": "tsc --noEmit",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "dotenv -e ../../apps/web/.env.local -- drizzle-kit migrate",
+    "db:studio": "dotenv -e ../../apps/web/.env.local -- drizzle-kit studio"
+  },
+  "dependencies": {
+    "@evt/ad-shared": "workspace:*",
+    "drizzle-orm": "catalog:",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@types/pg": "^8.23.1",
+    "dotenv-cli": "^8.0.0",
+    "drizzle-kit": "^0.31.11",
+    "tsx": "catalog:",
+    "typescript": "catalog:"
+  }
+}

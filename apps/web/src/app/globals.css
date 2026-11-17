@@ -1,0 +1,9 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light;
+}
+
+body {
+  font-family: "Sarabun", "Noto Sans Thai", system-ui, sans-serif;
+}

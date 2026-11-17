@@ -1,0 +1,32 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# version ที่ใช้ร่วมกันหลาย package — package.json ใส่ "catalog:"
+catalog:
+  "@types/node": ^22
+  "@types/react": ^19
+  "@types/react-dom": ^19
+  "@tailwindcss/postcss": ^4
+  next: ^16.4.6
+  react: 19.2.0
+  react-dom: 19.2.0
+  tailwindcss: ^4
+  tsx: ^4.20.3
+  typescript: ^5
+  zod: ^4.6.7
+  drizzle-orm: ^0.45.4
+
+# node_modules แบบแบน — deploy Next.js บน Vercel ได้ตรงๆ (แบบเดียวกับ evt-office)
+nodeLinker: hoisted
+
+allowBuilds:
+  "@tailwindcss/oxide": true
+  esbuild: false
+  sharp: false
+  unrs-resolver: false
+
+minimumReleaseAgeExclude:
+  - '@aws-sdk/client-s3@3.1170.0'
+  - '@aws-sdk/s3-request-presigner@3.1170.0'
+  - hono@4.13.19

@@ -1,0 +1,383 @@
+// โครงสร้างฐานข้อมูล evt-ad-content (Supabase Postgres)
+// - ข้อมูลโครงการ/สาย/ป้าย เป็น "สำเนาอ้างอิง" sync จาก Station API ของ evt-fleet-mangement — ห้ามแก้ที่นี่
+// - ไฟล์สื่อเก็บใน Cloudflare R2 — ตารางนี้เก็บแค่ object key + metadata
+// - PDPA: เก็บข้อมูลส่วนบุคคลให้น้อยที่สุด (บัญชีผู้ใช้หลังบ้านเท่านั้น) · ไม่เก็บพิกัดดิบของรถ/ผู้โดยสาร
+import { sql } from "drizzle-orm";
+import {
+  bigint,
+  bigserial,
+  boolean,
+  date,
+  doublePrecision,
+  index,
+  integer,
+  pgEnum,
+  pgTable,
+  primaryKey,
+  real,
+  smallint,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+import {
+  APPROVAL_STATUSES,
+  CAMPAIGN_KINDS,
+  CAMPAIGN_STATUSES,
+  CHANNELS,
+  DEVICE_TYPES,
+  MEDIA_KINDS,
+  USER_ROLES,
+} from "@evt/ad-shared";
+
+const ts = (name: string) => timestamp(name, { withTimezone: true });
+const createdAt = () => ts("created_at").notNull().defaultNow();
+const updatedAt = () =>
+  ts("updated_at")
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date());
+
+// ─── enums ────────────────────────────────────────────────────────────────
+export const deviceType = pgEnum("device_type", DEVICE_TYPES);
+export const channel = pgEnum("channel", CHANNELS);
+export const campaignKind = pgEnum("campaign_kind", CAMPAIGN_KINDS);
+export const campaignStatus = pgEnum("campaign_status", CAMPAIGN_STATUSES);
+export const approvalStatus = pgEnum("approval_status", APPROVAL_STATUSES);
+export const mediaKind = pgEnum("media_kind", MEDIA_KINDS);
+export const userRole = pgEnum("user_role", USER_ROLES);
+
+// ─── ข้อมูลอ้างอิงจาก evt-fleet-mangement (sync ด้วย cron) ──────────────────
+export const projectRefs = pgTable("project_refs", {
+  projectCode: text("project_code").primaryKey(),
+  name: text("name").notNull(),
+  /** false = ไม่พบใน Station API รอบล่าสุด (ไม่ลบ เพราะมีแคมเปญ/log อ้างอยู่) */
+  active: boolean("active").notNull().default(true),
+  syncedAt: ts("synced_at").notNull().defaultNow(),
+});
+
+export const routeRefs = pgTable(
+  "route_refs",
+  {
+    routeId: integer("route_id").primaryKey(),
+    projectCode: text("project_code")
+      .notNull()
+      .references(() => projectRefs.projectCode),
+    name: text("name").notNull(),
+    color: text("color"),
+    active: boolean("active").notNull().default(true),
+    syncedAt: ts("synced_at").notNull().defaultNow(),
+  },
+  (t) => [index("route_refs_project_idx").on(t.projectCode)],
+);
+
+export const stopRefs = pgTable(
+  "stop_refs",
+  {
+    stopId: integer("stop_id").primaryKey(),
+    projectCode: text("project_code")
+      .notNull()
+      .references(() => projectRefs.projectCode),
+    nameTh: text("name_th").notNull(),
+    nameEn: text("name_en"),
+    lon: doublePrecision("lon").notNull(),
+    lat: doublePrecision("lat").notNull(),
+    active: boolean("active").notNull().default(true),
+    syncedAt: ts("synced_at").notNull().defaultNow(),
+  },
+  (t) => [index("stop_refs_project_idx").on(t.projectCode)],
+);
+
+export const routeStopRefs = pgTable(
+  "route_stop_refs",
+  {
+    routeId: integer("route_id")
+      .notNull()
+      .references(() => routeRefs.routeId, { onDelete: "cascade" }),
+    stopId: integer("stop_id")
+      .notNull()
+      .references(() => stopRefs.stopId, { onDelete: "cascade" }),
+    sequence: integer("sequence").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.routeId, t.sequence] }), index("route_stop_refs_stop_idx").on(t.stopId)],
+);
+
+// ─── ผู้ใช้หลังบ้าน (session ของระบบเอง ไม่ใช้ Supabase Auth — แบบ evt-office) ─
+export const users = pgTable("users", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  email: text("email").notNull().unique(),
+  displayName: text("display_name").notNull(),
+  passwordHash: text("password_hash").notNull(),
+  role: userRole("role").notNull(),
+  active: boolean("active").notNull().default(true),
+  lastLoginAt: ts("last_login_at"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+/** project_admin เห็น/จัดการได้เฉพาะโครงการในตารางนี้ */
+export const userProjects = pgTable(
+  "user_projects",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    projectCode: text("project_code")
+      .notNull()
+      .references(() => projectRefs.projectCode),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.projectCode] })],
+);
+
+export const sessions = pgTable(
+  "sessions",
+  {
+    /** sha256 ของ token ใน cookie — ไม่เก็บ token ตรงๆ */
+    tokenHash: text("token_hash").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    expiresAt: ts("expires_at").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("sessions_user_idx").on(t.userId), index("sessions_expires_idx").on(t.expiresAt)],
+);
+
+// ─── หมวดหมู่ + การบล็อกต่อโครงการ ────────────────────────────────────────
+export const categories = pgTable("categories", {
+  code: text("code").primaryKey(),
+  nameTh: text("name_th").notNull(),
+  nameEn: text("name_en"),
+});
+
+/** โครงการนี้ห้ามแสดงโฆษณาหมวดนี้ (เช่น มหาวิทยาลัยห้ามแอลกอฮอล์) */
+export const projectCategoryBlocks = pgTable(
+  "project_category_blocks",
+  {
+    projectCode: text("project_code")
+      .notNull()
+      .references(() => projectRefs.projectCode),
+    categoryCode: text("category_code")
+      .notNull()
+      .references(() => categories.code),
+    createdBy: uuid("created_by").references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.projectCode, t.categoryCode] })],
+);
+
+/** การตั้งค่ารายโครงการ */
+export const projectSettings = pgTable("project_settings", {
+  projectCode: text("project_code")
+    .primaryKey()
+    .references(() => projectRefs.projectCode),
+  /** true = โฆษณาเชิงพาณิชย์ต้องให้โครงการกดอนุมัติก่อนขึ้น */
+  requireAdApproval: boolean("require_ad_approval").notNull().default(true),
+  /** สัดส่วนเวลาใน loop ที่กันไว้ให้คอนเทนต์ของโครงการ (0–100) */
+  prSharePercent: smallint("pr_share_percent").notNull().default(30),
+  updatedAt: updatedAt(),
+});
+
+// ─── ผู้ลงโฆษณา / แคมเปญ ─────────────────────────────────────────────────
+/** เก็บเฉพาะชื่อองค์กร — ข้อมูลผู้ติดต่อ (ข้อมูลส่วนบุคคล) อยู่ในระบบขาย ไม่เก็บที่นี่ */
+export const advertisers = pgTable("advertisers", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  active: boolean("active").notNull().default(true),
+  createdAt: createdAt(),
+});
+
+export const campaigns = pgTable(
+  "campaigns",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    kind: campaignKind("kind").notNull(),
+    name: text("name").notNull(),
+    /** project_pr: โครงการเจ้าของ (บังคับ) · อื่นๆ: null */
+    ownerProjectCode: text("owner_project_code").references(() => projectRefs.projectCode),
+    advertiserId: uuid("advertiser_id").references(() => advertisers.id),
+    categoryCode: text("category_code").references(() => categories.code),
+    status: campaignStatus("status").notNull().default("draft"),
+    startsAt: ts("starts_at").notNull(),
+    endsAt: ts("ends_at"),
+    /** ช่วงเวลาในวัน (เวลาไทย, "HH:mm") — null = ทั้งวัน */
+    dailyStart: text("daily_start"),
+    dailyEnd: text("daily_end"),
+    /** bitmask: bit0 = อาทิตย์ ... bit6 = เสาร์ */
+    daysOfWeek: smallint("days_of_week").notNull().default(127),
+    maxPlaysPerHour: integer("max_plays_per_hour"),
+    /** เสียงตามสาย: เล่นเมื่อรถอยู่ในรัศมีนี้ของป้ายที่ target (เมตร) — null = ไม่ใช้ geofence */
+    geofenceRadiusM: integer("geofence_radius_m"),
+    createdBy: uuid("created_by").references(() => users.id),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("campaigns_status_idx").on(t.status, t.startsAt)],
+);
+
+/**
+ * campaign ลงที่ไหน — แต่ละแถวคือขอบเขตหนึ่ง (กว้างไปแคบ):
+ * project เท่านั้น = ทั้งโครงการ · + route = สายนั้น · + stop = ป้ายนั้น · + device = เครื่องนั้น
+ */
+export const campaignTargets = pgTable(
+  "campaign_targets",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    campaignId: uuid("campaign_id")
+      .notNull()
+      .references(() => campaigns.id, { onDelete: "cascade" }),
+    projectCode: text("project_code")
+      .notNull()
+      .references(() => projectRefs.projectCode),
+    routeId: integer("route_id").references(() => routeRefs.routeId),
+    stopId: integer("stop_id").references(() => stopRefs.stopId),
+    deviceId: uuid("device_id").references(() => devices.id, { onDelete: "cascade" }),
+  },
+  (t) => [index("campaign_targets_campaign_idx").on(t.campaignId), index("campaign_targets_project_idx").on(t.projectCode)],
+);
+
+/** การอนุมัติโฆษณา network_ad รายโครงการ (เมื่อ project_settings.require_ad_approval = true) */
+export const campaignProjectApprovals = pgTable(
+  "campaign_project_approvals",
+  {
+    campaignId: uuid("campaign_id")
+      .notNull()
+      .references(() => campaigns.id, { onDelete: "cascade" }),
+    projectCode: text("project_code")
+      .notNull()
+      .references(() => projectRefs.projectCode),
+    status: approvalStatus("status").notNull().default("pending"),
+    note: text("note"),
+    decidedBy: uuid("decided_by").references(() => users.id),
+    decidedAt: ts("decided_at"),
+  },
+  (t) => [primaryKey({ columns: [t.campaignId, t.projectCode] })],
+);
+
+// ─── สื่อ (ไฟล์อยู่ใน R2) / creative ──────────────────────────────────────
+export const mediaAssets = pgTable("media_assets", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  r2Key: text("r2_key").notNull().unique(),
+  kind: mediaKind("kind").notNull(),
+  mime: text("mime").notNull(),
+  originalName: text("original_name").notNull(),
+  bytes: bigint("bytes", { mode: "number" }).notNull(),
+  /** ยืนยันหลังอัปโหลดเสร็จ — null = ยังอัปโหลดไม่เสร็จ/ยังไม่ตรวจ ห้ามใช้ */
+  sha256: text("sha256"),
+  durationMs: integer("duration_ms"),
+  width: integer("width"),
+  height: integer("height"),
+  gainDb: real("gain_db"),
+  uploadedBy: uuid("uploaded_by").references(() => users.id),
+  createdAt: createdAt(),
+  /** ลบแบบ soft — object ใน R2 ถูกลบโดยงาน cron หลังพ้นระยะเก็บ */
+  deletedAt: ts("deleted_at"),
+});
+
+export const creatives = pgTable(
+  "creatives",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    campaignId: uuid("campaign_id")
+      .notNull()
+      .references(() => campaigns.id, { onDelete: "cascade" }),
+    channel: channel("channel").notNull(),
+    mediaId: uuid("media_id").references(() => mediaAssets.id),
+    /** ข้อความวิ่ง / คำบรรยาย */
+    text: text("text"),
+    lang: text("lang"),
+    active: boolean("active").notNull().default(true),
+    createdAt: createdAt(),
+  },
+  (t) => [index("creatives_campaign_idx").on(t.campaignId)],
+);
+
+// ─── อุปกรณ์ ──────────────────────────────────────────────────────────────
+export const devices = pgTable(
+  "devices",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** รหัสที่คนอ่านได้ เช่น ANN-CU-012, SIGN-CU-S05 */
+    code: text("code").notNull().unique(),
+    type: deviceType("type").notNull(),
+    projectCode: text("project_code")
+      .notNull()
+      .references(() => projectRefs.projectCode),
+    /** จอป้าย: ป้ายที่ติดตั้ง */
+    stopId: integer("stop_id").references(() => stopRefs.stopId),
+    /** เสียงตามสาย: เลขรถตามระบบ fleet (อ้างอิงเท่านั้น) */
+    vehicleRef: text("vehicle_ref"),
+    /** sha256 ของ device key — ตัว key แสดงครั้งเดียวตอนสร้าง */
+    keyHash: text("key_hash").notNull().unique(),
+    /** token FCM สำหรับประกาศฉุกเฉิน */
+    fcmToken: text("fcm_token"),
+    appVersion: text("app_version"),
+    lastManifestEtag: text("last_manifest_etag"),
+    lastSeenAt: ts("last_seen_at"),
+    active: boolean("active").notNull().default(true),
+    createdAt: createdAt(),
+  },
+  (t) => [index("devices_project_idx").on(t.projectCode)],
+);
+
+// ─── Proof-of-play ────────────────────────────────────────────────────────
+/**
+ * log ดิบ — งาน cron สรุปเป็น play_daily แล้วลบแถวที่เก่ากว่าระยะเก็บ
+ * ถ้าข้อมูลโตมาก: เปลี่ยนเป็น partition รายเดือนด้วย migration SQL (drizzle-kit ยังไม่สร้าง partition ให้)
+ */
+export const playLogs = pgTable(
+  "play_logs",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    deviceId: uuid("device_id")
+      .notNull()
+      .references(() => devices.id),
+    clientLogId: text("client_log_id").notNull(),
+    creativeId: uuid("creative_id")
+      .notNull()
+      .references(() => creatives.id),
+    startedAt: ts("started_at").notNull(),
+    playedMs: integer("played_ms").notNull(),
+    completed: boolean("completed").notNull(),
+    nearStopId: integer("near_stop_id"),
+    receivedAt: ts("received_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("play_logs_dedupe_idx").on(t.deviceId, t.clientLogId),
+    index("play_logs_started_idx").on(t.startedAt),
+  ],
+);
+
+/** สรุปรายวัน (วันตามเวลาไทย) — ใช้ทำรายงาน/ออกบิล */
+export const playDaily = pgTable(
+  "play_daily",
+  {
+    day: date("day").notNull(),
+    deviceId: uuid("device_id")
+      .notNull()
+      .references(() => devices.id),
+    creativeId: uuid("creative_id")
+      .notNull()
+      .references(() => creatives.id),
+    plays: integer("plays").notNull(),
+    completedPlays: integer("completed_plays").notNull(),
+    totalMs: bigint("total_ms", { mode: "number" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.deviceId, t.creativeId] })],
+);
+
+// ─── audit ────────────────────────────────────────────────────────────────
+export const auditLogs = pgTable(
+  "audit_logs",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    userId: uuid("user_id").references(() => users.id),
+    action: text("action").notNull(),
+    entity: text("entity").notNull(),
+    entityId: text("entity_id"),
+    detail: text("detail"),
+    at: ts("at").notNull().default(sql`now()`),
+  },
+  (t) => [index("audit_logs_entity_idx").on(t.entity, t.entityId)],
+);

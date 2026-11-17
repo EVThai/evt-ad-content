@@ -1,0 +1,77 @@
+# EVT Ad Content — คิวงาน
+
+หยิบงานจากบนลงล่างในแต่ละเฟส · ก่อนเริ่มเปลี่ยนสถานะเป็น **กำลังทำ** · เสร็จแล้วใส่วันที่และ commit ในคอลัมน์หมายเหตุ
+สถานะ: **รอเริ่ม** · **กำลังทำ** · **รอตัดสินใจ** · **เสร็จ** · **พัก**
+ขนาด: S ≤ 0.5 วัน · M 1–2 วัน · L 3–5 วัน
+
+อัปเดตล่าสุด: 2026-11-17
+
+## เฟส 0 — Foundation (เป้าหมาย 28 พ.ย. 2026)
+
+| # | งาน | ขนาด | ขึ้นกับ | สถานะ | หมายเหตุ |
+|---|---|---|---|---|---|
+| AD-001 | Scaffold monorepo, schema, migration `0000_init`, API อุปกรณ์/อัปโหลด/cron, ตรรกะ manifest | L | — | เสร็จ | 2026-11-17 · type-check + `next build` ผ่าน · smoke test manifest ผ่าน (ดู HANDOFF) |
+| AD-002 | `git init` + push ขึ้น remote ขององค์กร | S | AD-001 | รอเริ่ม | |
+| AD-003 | สร้าง Supabase project (Singapore, ปิด Data API/RLS อัตโนมัติ) → migrate → `scripts/supabase-setup.sql` → `seed.sql` | S | AD-002 | รอเริ่ม | ทำตาม evt-office `docs/VERCEL-SUPABASE.md` |
+| AD-004 | สร้าง R2 bucket `evt-ad-media` (private, location hint APAC) + API token เฉพาะ bucket + CORS ให้โดเมนหลังบ้าน | S | — | รอเริ่ม | ตั้ง billing alert (O-5) |
+| AD-005 | สร้าง Vercel project (Root `apps/web`, region `sin1`) + env ตาม `.env.example` | S | AD-003, AD-004 | รอเริ่ม | ตรวจ `/api/health` |
+| AD-006 | ขอ Station API key สำหรับระบบนี้ + ตั้ง cron (`scripts/cron.sql` หรือ Vercel Cron) → รัน `sync-refs` ครั้งแรก | S | AD-005 | รอเริ่ม | ใช้ key แยกจากแอปเสียงตามสาย |
+| AD-007 | Login/logout หลังบ้าน (bcrypt + cookie `evt_ad_session` httpOnly, Secure, SameSite=Lax) + สคริปต์สร้าง super_admin คนแรก | M | AD-003 | รอเริ่ม | `requireAdmin` มีแล้ว — ตอนนี้ทุก route หลังบ้านตอบ 401 |
+| AD-008 | Layout หลังบ้าน + เมนู + ป้องกันหน้า (redirect ไป login) | M | AD-007 | รอเริ่ม | |
+| AD-009 | Audit log helper (เขียน `audit_logs` ทุกการแก้แคมเปญ/อนุมัติ/อุปกรณ์) | S | AD-007 | รอเริ่ม | |
+
+## เฟส 1 — MVP หลังบ้าน (เป้าหมาย 19 ธ.ค. 2026)
+
+| # | งาน | ขนาด | ขึ้นกับ | สถานะ | หมายเหตุ |
+|---|---|---|---|---|---|
+| AD-101 | จัดการผู้ใช้ + ผูก project_admin กับโครงการ | M | AD-008 | รอเริ่ม | |
+| AD-102 | หน้าโครงการ (อ่านจาก `project_refs`) + ตั้งค่า: หมวดที่ห้าม, ต้องอนุมัติโฆษณา, สัดส่วนคอนเทนต์โครงการ | M | AD-101 | รอเริ่ม | |
+| AD-103 | คลังสื่อ: อัปโหลดตรงเข้า R2 (presigned PUT) + คำนวณ sha256 ใน browser + `complete` | L | AD-008 | รอเริ่ม | API มีแล้ว · เพิ่ม HeadObject ตรวจขนาดจริง (TODO ใน `admin-media.ts`) |
+| AD-104 | ตรวจสเปกไฟล์ใน browser (ความยาว/ความละเอียดจาก `<video>`/`<audio>` metadata) | M | AD-103, D-5 | รอตัดสินใจ | รอสเปกจอจริง |
+| AD-105 | ผู้ลงโฆษณา (ชื่อองค์กรเท่านั้น) | S | AD-008 | รอเริ่ม | ไม่เก็บข้อมูลผู้ติดต่อ (PDPA) |
+| AD-106 | แคมเปญ CRUD: ประเภท, หมวด, ช่วงวันที่, ช่วงเวลา/วันในสัปดาห์, จำกัดรอบต่อชั่วโมง | L | AD-102, AD-105 | รอเริ่ม | project_admin สร้างได้เฉพาะ `project_pr` ของโครงการตัวเอง |
+| AD-107 | Creative ต่อช่องทาง (announcer_audio / announcer_screen / smart_sign) + ข้อความวิ่ง | M | AD-103, AD-106 | รอเริ่ม | |
+| AD-108 | Target: โครงการ → สาย → ป้าย → อุปกรณ์ (เลือกจาก refs) | M | AD-106 | รอเริ่ม | |
+| AD-109 | Workflow สถานะ draft → review → approved / rejected, paused, ended | M | AD-106, D-8 | รอตัดสินใจ | |
+| AD-110 | กล่องอนุมัติของ project_admin (โฆษณา network_ad ที่ target โครงการตัวเอง) | M | AD-109, D-4 | รอตัดสินใจ | |
+| AD-111 | ลงทะเบียนอุปกรณ์ + ออก device key (แสดงครั้งเดียว) + หมุน key | M | AD-102 | รอเริ่ม | |
+| AD-112 | หน้า "ดูตัวอย่าง manifest" ของอุปกรณ์ (เรียก `buildManifest`) | S | AD-111 | รอเริ่ม | ใช้ตรวจกฎก่อนส่งจริง |
+| AD-113 | ปิดช่อง: `GET /device/media/:id` ต้องเป็นสื่อที่อยู่ใน manifest ของอุปกรณ์นั้น | S | — | รอเริ่ม | TODO ใน `routes/device.ts` |
+| AD-114 | ปิดช่อง: `POST /device/play-logs` กรอง creative ที่ไม่มีอยู่ก่อน insert | S | — | รอเริ่ม | TODO ใน `routes/device.ts` |
+| AD-115 | Test อัตโนมัติของ `buildManifest` (pglite) ใน CI | M | — | รอเริ่ม | ใช้สคริปต์ smoke test ใน HANDOFF เป็นจุดเริ่ม |
+
+## เฟส 2 — เชื่อมอุปกรณ์ (เป้าหมาย 23 ม.ค. 2027)
+
+งานฝั่ง Android ทำในรีโป `evt-station-announcer`
+
+| # | งาน | ขนาด | ขึ้นกับ | สถานะ | หมายเหตุ |
+|---|---|---|---|---|---|
+| AD-201 | แอป: ตั้งค่า device key + base URL (เหมือน `STATION_API_*`) | S | AD-111 | รอเริ่ม | |
+| AD-202 | แอป: WorkManager sync manifest (If-None-Match) + ตาราง Room | M | AD-201 | รอเริ่ม | สเปก JSON = `packages/shared/src/manifest.ts` |
+| AD-203 | แอป: ดาวน์โหลดสื่อล่วงหน้า + ตรวจ sha256 + ลบไฟล์ที่ไม่อยู่ใน manifest | M | AD-202 | รอเริ่ม | ห้าม stream ทุกรอบ |
+| AD-204 | แอป: ตัวจัดคิวเล่น (priority, ช่วงเวลา, รอบต่อชั่วโมง, สัดส่วน PR) + Media3 ExoPlayer | L | AD-203 | รอเริ่ม | |
+| AD-205 | แอป: audio focus — TTS ประกาศสถานีตัด/หยุดโฆษณาแล้วเล่นต่อ | M | AD-204 | รอเริ่ม | เกณฑ์ M2 |
+| AD-206 | แอป: บันทึก play log ลง Room + ส่งเป็นชุด (สูงสุด 500/ชุด) | M | AD-204 | รอเริ่ม | |
+| AD-207 | ประกาศฉุกเฉิน: หน้าส่งในหลังบ้าน + FCM จาก API + แอปรับแล้วเล่นทันที | M | AD-201 | รอเริ่ม | `PUT /device/fcm-token` มีแล้ว |
+| AD-208 | ทดสอบภาคสนาม 1 คัน 1 วันเต็ม | S | AD-205, AD-206 | รอเริ่ม | = M2 |
+| AD-301 | Player จอป้าย (Android kiosk หรือ PWA) | L | D-2 | รอตัดสินใจ | ใช้ module player ร่วมกับ AD-204 ถ้าเป็น Android |
+
+## เฟส 3 — นำร่อง (เป้าหมาย 20 ก.พ. 2027)
+
+| # | งาน | ขนาด | ขึ้นกับ | สถานะ | หมายเหตุ |
+|---|---|---|---|---|---|
+| AD-401 | รายงาน PoP: ต่อแคมเปญ/โครงการ/อุปกรณ์/วัน + export CSV | M | AD-206 | รอเริ่ม | อ่านจาก `play_daily` |
+| AD-402 | หน้าสถานะอุปกรณ์ (last seen, เวอร์ชันแอป, manifest ETag) + แจ้งเตือนเมื่อเงียบเกิน N ชม. | M | AD-202 | รอเริ่ม | |
+| AD-403 | ลบ object ใน R2 ของสื่อที่ถูกลบ/หมดอายุ (cron) | S | AD-103 | รอเริ่ม | ใช้ `mediaInUse()` |
+| AD-404 | ติดตั้งโครงการนำร่อง + อบรม project_admin | M | D-3 | รอตัดสินใจ | |
+| AD-405 | ขึ้น production: Vercel Pro, Supabase แผนที่มี backup, DPA/RoPA, MFA | M | D-7, O-3 | รอตัดสินใจ | = M4 |
+
+## เฟส 4 — ขยาย (ไตรมาส 2/2027)
+
+| # | งาน | ขนาด | สถานะ |
+|---|---|---|---|
+| AD-501 | Geofence บนแอป (เล่นเมื่อเข้าใกล้ป้าย) + target ระดับสายสำหรับรถ (ต้องรู้สายที่รถวิ่งจาก fleet) | L | รอเริ่ม |
+| AD-502 | Worker แปลงไฟล์ + loudnorm (−16 LUFS) นอก Vercel | L | รอเริ่ม |
+| AD-503 | Inventory / จองพื้นที่ / ราคา | L | รอเริ่ม |
+| AD-504 | พอร์ทัลผู้ลงโฆษณา | L | รอเริ่ม |
+| AD-505 | แบ่ง partition `play_logs` รายเดือน (ถ้าข้อมูลโต) | M | รอเริ่ม |

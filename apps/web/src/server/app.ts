@@ -1,0 +1,30 @@
+import { sql } from "drizzle-orm";
+import { Hono } from "hono";
+import { secureHeaders } from "hono/secure-headers";
+import { getDb } from "@evt/ad-db";
+import { adminMediaRoutes } from "./routes/admin-media";
+import { cronRoutes } from "./routes/cron";
+import { deviceRoutes } from "./routes/device";
+
+export const app = new Hono()
+  .basePath("/api")
+  .use(secureHeaders())
+  .onError((err, c) => {
+    // ไม่ส่งรายละเอียด error ให้ผู้เรียก — ดูใน Vercel logs
+    console.error(err);
+    return c.json({ error: "internal_error" }, 500);
+  })
+  .get("/health", async (c) => {
+    let db = "ok";
+    try {
+      await getDb().execute(sql`select 1`);
+    } catch {
+      db = "error";
+    }
+    return c.json({ status: db === "ok" ? "ok" : "degraded", db }, db === "ok" ? 200 : 503);
+  })
+  .route("/device", deviceRoutes)
+  .route("/admin/media", adminMediaRoutes)
+  .route("/cron", cronRoutes);
+
+export type AppType = typeof app;
