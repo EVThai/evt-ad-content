@@ -1,9 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import type { MediaKind } from "@evt/ad-shared";
 import { EDITABLE_STATUSES, campaignFormOptions, canManage, getCampaign, rowToInput } from "@/server/campaigns";
+import { listCreatives } from "@/server/routes/admin-creatives";
+import { listMedia } from "@/server/routes/admin-media";
 import { requireSection } from "../../section";
 import { CampaignForm } from "../campaign-form";
 import { STATUS_LABELS, STATUS_STYLES } from "../labels";
+import { CreativesEditor } from "./creatives-editor";
 
 export default async function CampaignPage({ params }: { params: Promise<{ id: string }> }) {
   const { user } = await requireSection("/campaigns");
@@ -26,6 +30,12 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
         </p>
       )}
       <CampaignForm id={c.id} status={c.status} options={options} initial={rowToInput(c)} readOnly={!editable} />
+      <CreativesEditor
+        campaignId={c.id}
+        creatives={await listCreatives(c.id)}
+        media={editable ? (await listMedia(user)).filter((m) => m.ready).map((m) => ({ id: m.id, kind: m.kind as MediaKind, originalName: m.originalName })) : []}
+        readOnly={!editable}
+      />
     </div>
   );
 }

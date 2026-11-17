@@ -32,6 +32,13 @@ export type ApprovalStatus = (typeof APPROVAL_STATUSES)[number];
 export const MEDIA_KINDS = ["video", "image", "audio"] as const;
 export type MediaKind = (typeof MEDIA_KINDS)[number];
 
+/** ชนิดสื่อที่ใช้กับแต่ละช่องทางได้ (creative ที่ไม่มีสื่อ = ข้อความวิ่งอย่างเดียว ใช้ได้เฉพาะช่องทางที่มีจอ) */
+export const CHANNEL_MEDIA_KINDS: Record<Channel, readonly MediaKind[]> = {
+  announcer_audio: ["audio"],
+  announcer_screen: ["video", "image"],
+  smart_sign: ["video", "image"],
+};
+
 /** ad_approver: ผู้อนุมัติแคมเปญฝั่ง EVT (draft/review → approved) ตาม D-8 */
 export const USER_ROLES = ["super_admin", "sales", "project_admin", "ad_approver"] as const;
 export type UserRole = (typeof USER_ROLES)[number];
