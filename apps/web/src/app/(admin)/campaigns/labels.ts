@@ -1,4 +1,4 @@
-import type { CampaignKind, CampaignStatus } from "@evt/ad-shared";
+import type { CampaignKind, CampaignStatus, Channel } from "@evt/ad-shared";
 
 export const KIND_LABELS: Record<CampaignKind, string> = {
   network_ad: "โฆษณา",
@@ -26,3 +26,9 @@ export const STATUS_STYLES: Record<CampaignStatus, string> = {
 
 /** อาทิตย์ = bit0 … เสาร์ = bit6 */
 export const DAY_LABELS = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"];
+
+export const CHANNEL_LABELS: Record<Channel, string> = {
+  announcer_audio: "เสียงตามสาย (เสียง)",
+  announcer_screen: "จอในรถ",
+  smart_sign: "จอป้ายอัจฉริยะ",
+};

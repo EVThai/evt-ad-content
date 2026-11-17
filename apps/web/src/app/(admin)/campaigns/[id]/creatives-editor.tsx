@@ -4,14 +4,9 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { CHANNEL_MEDIA_KINDS, CHANNELS, type Channel, type MediaKind } from "@evt/ad-shared";
 import type { CreativeItem } from "@/server/routes/admin-creatives";
+import { CHANNEL_LABELS } from "../labels";
 
 type MediaOption = { id: string; kind: MediaKind; originalName: string };
-
-export const CHANNEL_LABELS: Record<Channel, string> = {
-  announcer_audio: "เสียงตามสาย (เสียง)",
-  announcer_screen: "จอในรถ",
-  smart_sign: "จอป้ายอัจฉริยะ",
-};
 
 const input = "mt-1 w-full rounded-md border border-slate-300 px-3 py-2 focus:border-slate-500 focus:outline-none";
 const btn = "rounded-md border border-slate-300 px-3 py-1 text-sm hover:bg-slate-50 disabled:opacity-60";
