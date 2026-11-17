@@ -6,8 +6,9 @@ import { createMiddleware } from "hono/factory";
 import { getDb, schema } from "@evt/ad-db";
 import type { UserRole } from "@evt/ad-shared";
 import { randomToken, sha256Hex } from "./crypto";
+import { SESSION_COOKIE } from "./session-cookie";
 
-export const SESSION_COOKIE = "evt_ad_session";
+export { SESSION_COOKIE };
 /** อายุ session — ครบแล้วต้อง login ใหม่ (ไม่ต่ออายุอัตโนมัติ) */
 export const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 

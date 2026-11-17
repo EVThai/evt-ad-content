@@ -7,7 +7,8 @@
 - มีโครงรีโปครบ: schema 20 ตาราง + migration `packages/db/drizzle/0000_init.sql`, API อุปกรณ์, API อัปโหลดสื่อ, cron, ตรรกะ manifest
 - ผ่าน `pnpm check-types` และ `next build` แล้ว · ตรรกะ manifest ผ่าน smoke test (หัวข้อ 6)
 - Git: remote `origin` = https://github.com/ahanthrik/evt-ad-content (branch `main`) — push แล้ว
-- **ยังไม่มี:** Supabase/Vercel/R2 จริง, หน้า login และหน้าหลังบ้าน (มีหน้าแรกชั่วคราว) — เริ่มที่ AD-003 / AD-004
+- มี login/logout + layout หลังบ้าน + เมนูตาม role + audit log (AD-007/008/009) — หน้าเมนูยังเป็นหน้าว่างที่บอกเลขงาน
+- **ยังไม่มี:** Supabase/Vercel/R2 จริง (AD-003 – AD-006 ต้องมีคนสร้างบัญชี) · ยังไม่เคยทดสอบกับ Supabase จริง (ทดสอบกับ PGlite เท่านั้น)
 
 ## 2. เริ่มต้นบนเครื่อง
 
@@ -19,9 +20,17 @@ pnpm db:migrate                                   # ใช้ MIGRATION_DATABASE
 pnpm dev                                          # http://localhost:3010 · API ที่ /api/health
 pnpm check-types
 pnpm --filter @evt/ad-web smoke:manifest        # ตรวจกฎ manifest ด้วย PGlite
+pnpm --filter @evt/ad-web smoke:auth            # ตรวจ login/logout/audit/จำกัด login ผิด ด้วย PGlite
 ```
 
-ตั้งค่า Supabase ครั้งแรก: SQL Editor → `packages/db/scripts/supabase-setup.sql` (แก้รหัสผ่าน `evt_app` ก่อน) → `seed.sql` → (ถ้าไม่ใช้ Vercel Cron) `cron.sql`
+ตั้งค่า Supabase ครั้งแรก: SQL Editor → `packages/db/scripts/supabase-setup.sql` (แก้รหัสผ่าน `evt_app` ก่อน) → `seed.sql` → `cron.sql` (D-7: Vercel Hobby ใช้ cron ได้วันละครั้ง จึงใช้ pg_cron)
+
+สร้าง super_admin คนแรก (ข้ามถ้ามีแล้ว · ไม่ตั้ง `ADMIN_PASSWORD` = สุ่มและแสดงครั้งเดียว):
+
+```powershell
+$env:ADMIN_EMAIL = "you@evthai.com"; $env:ADMIN_DISPLAY_NAME = "ชื่อที่แสดง"
+pnpm --filter @evt/ad-db create-admin
+```
 
 ## 3. แผนที่โค้ด
 
@@ -35,7 +44,12 @@ pnpm --filter @evt/ad-web smoke:manifest        # ตรวจกฎ manifest �
 | อัปโหลดสื่อ (`/api/admin/media/*`) + สเปกไฟล์ | `apps/web/src/server/routes/admin-media.ts` (`MEDIA_LIMITS`) |
 | งานเบื้องหลัง (`/api/cron/*`) | `apps/web/src/server/jobs.ts` |
 | sync จาก Station API | `apps/web/src/server/station-api.ts` |
-| session หลังบ้าน | `apps/web/src/server/auth.ts` |
+| session หลังบ้าน (API) | `apps/web/src/server/auth.ts` (`requireAdmin`, `loadSessionUser`) |
+| login / logout / me | `apps/web/src/server/routes/auth.ts` · หน้า `src/app/login/` |
+| session ในหน้า Next | `apps/web/src/server/page-auth.ts` (`requireUser` — **ทุก page ต้องเรียกเอง**) |
+| กันหน้าที่ไม่มี cookie | `apps/web/src/proxy.ts` (Next 16 เรียก middleware ว่า proxy) |
+| เมนู + role ที่เห็น | `apps/web/src/app/(admin)/nav.ts` · ตรวจสิทธิ์หน้า `requireSection(href)` ใน `section.tsx` |
+| audit log | `apps/web/src/server/audit.ts` (`audit()`) |
 | R2 presigned URL | `apps/web/src/server/r2.ts` |
 | ทุก route เข้า Hono ที่ | `apps/web/src/app/api/[[...route]]/route.ts` → `src/server/app.ts` |
 
@@ -44,6 +58,9 @@ pnpm --filter @evt/ad-web smoke:manifest        # ตรวจกฎ manifest �
 | Method | Path | ยืนยันตัวตน | หน้าที่ |
 |---|---|---|---|
 | GET | `/api/health` | — | ตรวจ DB |
+| POST | `/api/auth/login` | — | `{email, password}` → cookie `evt_ad_session` 12 ชม. · ผิด 5 ครั้ง/15 นาที/อีเมล → 429 |
+| POST | `/api/auth/logout` | session | ลบ session + cookie |
+| GET | `/api/auth/me` | session | ผู้ใช้ปัจจุบัน + role + โครงการ |
 | GET | `/api/device/manifest` | `x-device-key` | manifest + ETag (ส่ง `If-None-Match` → 304) · อัปเดต last_seen |
 | GET | `/api/device/media/:id` | `x-device-key` | 302 ไป R2 presigned URL |
 | POST | `/api/device/play-logs` | `x-device-key` | log เป็นชุด (≤ 500) · ส่งซ้ำได้ |
@@ -61,6 +78,8 @@ pnpm --filter @evt/ad-web smoke:manifest        # ตรวจกฎ manifest �
 - แก้ schema: แก้ `schema.ts` → `pnpm db:generate` → ตรวจ SQL → `pnpm db:migrate`
 - PDPA: ไม่เก็บข้อมูลผู้โดยสาร พิกัดดิบ หรือผู้ติดต่อของผู้ลงโฆษณา · ค่า secret ใส่ Vercel แบบ Sensitive เท่านั้น
 - R2: bucket private เสมอ · ห้ามใช้ `r2.dev` ใน production
+- ทุก route ที่แก้ข้อมูลต้องเรียก `audit()` (ส่ง `tx` ถ้าอยู่ใน transaction) · audit ไม่เก็บ IP / อีเมลที่พิมพ์ (เก็บ sha256) / รหัสผ่าน / key
+- หน้าใหม่ในหลังบ้าน: วางใน `src/app/(admin)/` → เพิ่มใน `NAV` → เรียก `requireSection(href)` ต้นหน้า (ไม่มีสิทธิ์ = 404)
 
 ## 6. TODO ที่ทิ้งไว้ในโค้ด
 
@@ -70,6 +89,7 @@ pnpm --filter @evt/ad-web smoke:manifest        # ตรวจกฎ manifest �
 | `routes/device.ts` | creative ที่ไม่มีอยู่ทำให้ทั้งชุด log fail (FK) | AD-114 |
 | `routes/admin-media.ts` | HeadObject ตรวจขนาดจริงใน R2 ก่อนเปิดใช้ | AD-103 |
 | `server/manifest.ts` | เสียงตามสาย + target ระดับสาย ยังปล่อยผ่านทั้งโครงการ | AD-501 |
+| `routes/auth.ts` | ยังไม่มีเปลี่ยนรหัสผ่าน / บังคับเปลี่ยนตอน login ครั้งแรก · การล็อก 15 นาทีต่ออีเมลอาจถูกใช้กันเจ้าของบัญชีไม่ให้ login ได้ | AD-101 |
 
 Smoke test ที่ใช้ตรวจ `buildManifest` (รันด้วย PGlite ไม่ต้องมี Postgres): สร้างแคมเปญ 8 แบบ (PR ถูก/ผิดโครงการ, หมวดถูกบล็อก, อนุมัติแล้ว/ยัง, ป้ายอื่น, system, ช่องทางเสียงอย่างเดียว) — จอป้ายที่ป้าย 101 ได้ `ระบบ/p1, PR จุฬา/p3, อาหาร อนุมัติ/p4` และเรียกซ้ำได้ ETag เดิม · นำไปทำเป็น test จริงใน AD-115
 
@@ -96,3 +116,4 @@ Smoke test ที่ใช้ตรวจ `buildManifest` (รันด้วย
 | 2026-11-17 | Claude (กับ Ahanthrik) | concept, เลือก stack, scaffold รีโป, roadmap/plan/คิวงาน/hand-off | เริ่ม AD-002 → AD-007 |
 | 2026-11-17 | Claude (กับ Ahanthrik) | AD-002: merge commit README ของ GitHub (ประวัติไม่เชื่อมกัน) แล้ว push `main` | AD-003 (Supabase) / AD-004 (R2) |
 | 2026-11-17 | Claude (กับ Ahanthrik) | บันทึกการตัดสินใจ D-1, D-2, D-4, D-5 (บางส่วน), D-7, D-8 ใน PROJECT-PLAN · ปลด AD-104/109/110/301/405 เป็นรอเริ่ม | ค้าง D-3 (ชื่อโครงการนำร่อง), D-6 · ⚠ O-1 Vercel Hobby ห้ามใช้เชิงพาณิชย์ |
+| 2026-11-17 | Claude (กับ Ahanthrik) | AD-007 login/logout + create-admin · AD-009 audit log + จำกัด login ผิด · AD-008 layout/เมนูตาม role/proxy · ทดสอบ `smoke:auth` 15 ข้อ + `next dev` กับ PGlite (redirect, สิทธิ์ 3 role, open redirect) | เฟส 0 ที่เหลือ AD-003 – AD-006 ต้องมีคนสร้าง Supabase/R2/Vercel/Station key · โค้ดถัดไป AD-113/114/115 หรือ AD-101 |

@@ -17,7 +17,7 @@
 | AD-005 | สร้าง Vercel project (Root `apps/web`, region `sin1`) + env ตาม `.env.example` | S | AD-003, AD-004 | รอเริ่ม | ตรวจ `/api/health` |
 | AD-006 | ขอ Station API key สำหรับระบบนี้ + ตั้ง cron (`scripts/cron.sql` หรือ Vercel Cron) → รัน `sync-refs` ครั้งแรก | S | AD-005 | รอเริ่ม | ใช้ key แยกจากแอปเสียงตามสาย |
 | AD-007 | Login/logout หลังบ้าน (bcrypt + cookie `evt_ad_session` httpOnly, Secure, SameSite=Lax) + สคริปต์สร้าง super_admin คนแรก | M | AD-003 | เสร็จ | 2026-11-17 · `/api/auth/login`, `/logout`, `/me` + หน้า `/login` + `pnpm --filter @evt/ad-db create-admin` · session 12 ชม. · `smoke:auth` ผ่าน (PGlite) · ยังไม่ได้ทดสอบกับ Supabase จริง (รอ AD-003) |
-| AD-008 | Layout หลังบ้าน + เมนู + ป้องกันหน้า (redirect ไป login) | M | AD-007 | กำลังทำ | |
+| AD-008 | Layout หลังบ้าน + เมนู + ป้องกันหน้า (redirect ไป login) | M | AD-007 | เสร็จ | 2026-11-17 · `(admin)/layout.tsx` + เมนูตาม role (`nav.ts`) + `proxy.ts` redirect ไป `/login?next=` · หน้าเมนูเป็น placeholder บอกเลขงาน · ทดสอบกับ `next dev` + PGlite แล้ว |
 | AD-009 | Audit log helper (เขียน `audit_logs` ทุกการแก้แคมเปญ/อนุมัติ/อุปกรณ์) | S | AD-007 | เสร็จ | 2026-11-17 · `server/audit.ts` (`audit()`, `countRecent()`) · ใช้แล้วกับ login/logout + อัปโหลดสื่อ · login ผิด 5 ครั้ง/15 นาที/อีเมล → 429 · ไม่เก็บ IP/อีเมลที่พิมพ์ (เก็บ sha256) · route แคมเปญ/อุปกรณ์ต้องเรียก `audit()` เมื่อสร้างใน AD-106/111 |
 
 ## เฟส 1 — MVP หลังบ้าน (เป้าหมาย 19 ธ.ค. 2026)
