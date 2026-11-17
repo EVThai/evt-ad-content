@@ -5,6 +5,7 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { MEDIA_SPEC, mediaSpecProblems, type MEDIA_LIMITS, type MediaKind, type MediaMeta as Meta } from "@evt/ad-shared";
+import { FaCloudUploadAlt, FaUpload } from "react-icons/fa";
 import type { MediaListItem } from "@/server/routes/admin-media";
 
 type Limits = typeof MEDIA_LIMITS;
@@ -81,6 +82,7 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
 export function MediaManager({ media, limits }: { media: MediaListItem[]; limits: Limits }) {
   const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -137,10 +139,23 @@ export function MediaManager({ media, limits }: { media: MediaListItem[]; limits
 
   return (
     <div className="mt-6 space-y-4">
-      <div className="rounded-2xl border border-gray-100 bg-white shadow-sm p-5">
-        <label className="block text-sm font-medium" htmlFor="media-file">
-          อัปโหลดไฟล์
-        </label>
+      {/* กล่องอัปโหลด: กดปุ่มเลือกไฟล์ หรือลากไฟล์มาวาง */}
+      <div
+        onDragOver={(e) => {
+          e.preventDefault();
+          if (!busy) setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDragging(false);
+          const file = e.dataTransfer.files?.[0];
+          if (file && !busy) upload(file);
+        }}
+        className={`rounded-2xl border-2 border-dashed bg-white p-6 text-center shadow-sm transition ${
+          dragging ? "border-brand bg-green-50" : "border-gray-200"
+        }`}
+      >
         <input
           id="media-file"
           ref={fileRef}
@@ -148,9 +163,20 @@ export function MediaManager({ media, limits }: { media: MediaListItem[]; limits
           accept={accept}
           disabled={busy}
           onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])}
-          className="mt-2 block w-full text-sm"
+          className="sr-only"
         />
-        <p className="mt-2 text-xs text-gray-500">
+        <FaCloudUploadAlt size={36} className="mx-auto text-brand" />
+        <label
+          htmlFor="media-file"
+          className={`mt-3 inline-flex cursor-pointer items-center gap-2 rounded-xl bg-brand px-6 py-3 font-semibold text-white shadow-sm transition hover:bg-brand-dark ${
+            busy ? "pointer-events-none opacity-60" : ""
+          }`}
+        >
+          <FaUpload size={14} />
+          {busy ? "กำลังอัปโหลด…" : "เลือกไฟล์อัปโหลด"}
+        </label>
+        <p className="mt-2 text-sm text-gray-500">หรือลากไฟล์มาวางที่นี่</p>
+        <p className="mt-3 text-xs text-gray-500">
           {(Object.keys(limits) as MediaKind[]).map((k) => `${KIND_LABELS[k]} ≤ ${formatBytes(limits[k].maxBytes)}`).join(" · ")}
         </p>
         <p className="mt-1 text-xs text-gray-500">
