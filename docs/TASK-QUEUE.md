@@ -42,7 +42,7 @@
 
 ## เฟส 2 — เชื่อมอุปกรณ์ (เป้าหมาย 23 ม.ค. 2027)
 
-งานฝั่ง Android ทำในรีโป `StationAnnouncer` (`C:workspacesStationAnnouncer`, github.com/ahanthrik/StationAnnouncer)
+งานฝั่ง Android ทำในรีโป `StationAnnouncer` (`C:\workspaces\StationAnnouncer`, github.com/ahanthrik/StationAnnouncer)
 
 | # | งาน | ขนาด | ขึ้นกับ | สถานะ | หมายเหตุ |
 |---|---|---|---|---|---|

@@ -138,7 +138,7 @@ Test (`apps/web/tests/`, รันด้วย PGlite + migration จริง �
 | | |
 |---|---|
 | evt-fleet-mangement | ต้นทางโครงการ/สาย/ป้าย + Station API (`docs/api/station-api.md`) |
-| StationAnnouncer (`C:workspacesStationAnnouncer`) | แอปเสียงตามสาย (Kotlin, Compose, Room, Retrofit, TTS, Firebase) — งานเฟส 2 |
+| StationAnnouncer (`C:\workspaces\StationAnnouncer`) | แอปเสียงตามสาย (Kotlin, Compose, Room, Retrofit, TTS, Firebase) — งานเฟส 2 |
 | evt-office | ต้นแบบการ deploy Vercel + Supabase (`docs/VERCEL-SUPABASE.md`) |
 | Claude project "evt-station-announcer" | `claude/ad-platform-stack-recommendation.md` — เหตุผลการเลือก stack |
 
