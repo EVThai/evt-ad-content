@@ -13,3 +13,6 @@ coverage/
 .env*.local
 *.tsbuildinfo
 next-env.d.ts
+
+# ไฟล์สื่อตอนรัน local ที่ไม่ได้ตั้ง R2 (dev-storage.ts)
+.dev-storage/

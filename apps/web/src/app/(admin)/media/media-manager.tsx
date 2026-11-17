@@ -83,6 +83,8 @@ export function MediaManager({ media, limits }: { media: MediaListItem[]; limits
   const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
+  /** เวลาแสดงภาพ (วินาที) ที่ใช้กับภาพที่จะอัปโหลด (AD-123) */
+  const [imageSeconds, setImageSeconds] = useState(MEDIA_SPEC.defaultImageDisplayMs / 1000);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -96,6 +98,8 @@ export function MediaManager({ media, limits }: { media: MediaListItem[]; limits
     try {
       setStatus("กำลังอ่านไฟล์…");
       const meta = await readMeta(file, kind);
+      // ภาพไม่มีความยาวในตัว — ใช้เวลาแสดงที่ผู้ใช้กำหนด
+      if (kind === "image") meta.durationMs = Math.round(imageSeconds * 1000);
       // ตรวจสเปก (D-5) ก่อนเสียเวลาคำนวณ sha256/อัปโหลด — API ตรวจซ้ำอีกชั้น
       const problems = mediaSpecProblems(kind, meta);
       if (problems.length) throw new Error(problems.join(" · "));
@@ -120,6 +124,21 @@ export function MediaManager({ media, limits }: { media: MediaListItem[]; limits
       setError(e instanceof Error ? e.message : "อัปโหลดไม่สำเร็จ");
     }
     setBusy(false);
+  }
+
+  async function editDisplay(m: MediaListItem) {
+    const cur = (m.durationMs ?? MEDIA_SPEC.defaultImageDisplayMs) / 1000;
+    const v = prompt(`แสดง ${m.originalName} นานกี่วินาที (${MEDIA_SPEC.minImageDisplayMs / 1000}–${MEDIA_SPEC.maxDurationMs / 1000})`, String(cur));
+    if (v === null) return;
+    const sec = Number(v);
+    setError(null);
+    const res = await fetch(`/api/admin/media/${m.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ displayMs: Math.round(sec * 1000) }),
+    });
+    if (!res.ok) setError(((await res.json().catch(() => ({}))) as { message?: string }).message ?? "บันทึกไม่สำเร็จ");
+    router.refresh();
   }
 
   async function remove(m: MediaListItem) {
@@ -176,6 +195,20 @@ export function MediaManager({ media, limits }: { media: MediaListItem[]; limits
           {busy ? "กำลังอัปโหลด…" : "เลือกไฟล์อัปโหลด"}
         </label>
         <p className="mt-2 text-sm text-gray-500">หรือลากไฟล์มาวางที่นี่</p>
+        <label className="mt-4 inline-flex items-center gap-2 rounded-xl bg-gray-50 px-3 py-2 text-sm text-gray-700">
+          ถ้าเป็นภาพ แสดงนาน
+          <input
+            type="number"
+            min={MEDIA_SPEC.minImageDisplayMs / 1000}
+            max={MEDIA_SPEC.maxDurationMs / 1000}
+            step={1}
+            value={imageSeconds}
+            disabled={busy}
+            onChange={(e) => setImageSeconds(Number(e.target.value))}
+            className="w-16 rounded-lg border border-gray-300 px-2 py-1 text-center focus:border-brand focus:ring-2 focus:ring-brand focus:outline-none"
+          />
+          วินาที
+        </label>
         <p className="mt-3 text-xs text-gray-500">
           {(Object.keys(limits) as UploadKind[]).map((k) => `${KIND_LABELS[k]} ≤ ${formatBytes(limits[k].maxBytes)}`).join(" · ")}
         </p>
@@ -219,7 +252,11 @@ export function MediaManager({ media, limits }: { media: MediaListItem[]; limits
                   <td className="px-4 py-3">
                     {formatBytes(m.bytes)}
                     {m.width && m.height ? ` · ${m.width}×${m.height}` : ""}
-                    {m.durationMs != null ? ` · ${formatDuration(m.durationMs)}` : ""}
+                    {m.kind === "image"
+                      ? ` · แสดง ${m.durationMs != null ? m.durationMs / 1000 : MEDIA_SPEC.defaultImageDisplayMs / 1000} วินาที`
+                      : m.durationMs != null
+                        ? ` · ${formatDuration(m.durationMs)}`
+                        : ""}
                   </td>
                   <td className="px-4 py-3">{m.ready ? "พร้อมใช้" : <span className="text-amber-700">อัปโหลดไม่เสร็จ</span>}</td>
                   <td className="px-4 py-3">
@@ -228,6 +265,11 @@ export function MediaManager({ media, limits }: { media: MediaListItem[]; limits
                         <a href={`/api/admin/media/${m.id}/preview`} target="_blank" rel="noreferrer" className={btn}>
                           ดู
                         </a>
+                      )}
+                      {m.kind === "image" && (
+                        <button type="button" className={btn} onClick={() => editDisplay(m)}>
+                          เวลาแสดง
+                        </button>
                       )}
                       <button type="button" className={btn} onClick={() => remove(m)}>
                         ลบ

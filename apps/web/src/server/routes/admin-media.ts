@@ -4,7 +4,7 @@ import { and, desc, eq, isNull } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { getDb, schema } from "@evt/ad-db";
-import { MEDIA_LIMITS, mediaSpecProblems, type UploadKind } from "@evt/ad-shared";
+import { MEDIA_LIMITS, MEDIA_SPEC, mediaSpecProblems, type UploadKind } from "@evt/ad-shared";
 import { audit } from "../audit";
 import { requireAdmin, type AdminEnv, type SessionUser } from "../auth";
 import { mediaInUse } from "../manifest";
@@ -102,6 +102,8 @@ export const adminMediaRoutes = new Hono<AdminEnv>()
     const id = randomUUID();
     const now = new Date();
     const key = `media/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/${id}.${EXT[b.mime]}`;
+    // ขอ URL ก่อนบันทึก — ถ้าที่เก็บไฟล์ใช้ไม่ได้ จะไม่มีแถว "อัปโหลดไม่เสร็จ" ค้าง
+    const uploadUrl = await storage.presignUpload(key, b.mime);
     await getDb().insert(s.mediaAssets).values({
       id,
       r2Key: key,
@@ -115,11 +117,28 @@ export const adminMediaRoutes = new Hono<AdminEnv>()
       uploadedBy: c.get("user").id,
     });
     await audit({ userId: c.get("user").id, action: "create", entity: "media", entityId: id, detail: `${b.kind} ${b.bytes} bytes` });
-    return c.json({ mediaId: id, uploadUrl: await storage.presignUpload(key, b.mime), headers: { "Content-Type": b.mime } });
+    return c.json({ mediaId: id, uploadUrl, headers: { "Content-Type": b.mime } });
   })
 
   // ยืนยันว่าอัปโหลดครบ: ขนาดใน R2 ต้องตรงกับที่แจ้งตอนขอ URL แล้วจึงบันทึก sha256 (สื่อพร้อมใช้)
   // sha256 คำนวณที่ browser — อุปกรณ์ตรวจซ้ำหลังดาวน์โหลด ถ้าไม่ตรงจะไม่เล่น
+  // แก้เวลาแสดงภาพ (AD-123) — เฉพาะภาพ · มีผลกับอุปกรณ์ในรอบ sync ถัดไป (ETag เปลี่ยน)
+  .patch("/:id", async (c) => {
+    const { minImageDisplayMs, maxDurationMs } = MEDIA_SPEC;
+    const parsed = z
+      .object({ displayMs: z.number().int().min(minImageDisplayMs).max(maxDurationMs) })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success)
+      return c.json({ error: "invalid_body", message: `เวลาแสดงภาพต้องอยู่ระหว่าง ${minImageDisplayMs / 1000}–${maxDurationMs / 1000} วินาที` }, 400);
+    const me = c.get("user");
+    const m = await findOwn(me, c.req.param("id"));
+    if (!m) return c.json({ error: "not_found" }, 404);
+    if (m.kind !== "image") return c.json({ error: "not_image", message: "กำหนดเวลาแสดงได้เฉพาะภาพ" }, 400);
+    await getDb().update(s.mediaAssets).set({ durationMs: parsed.data.displayMs }).where(eq(s.mediaAssets.id, m.id));
+    await audit({ userId: me.id, action: "update", entity: "media", entityId: m.id, detail: `เวลาแสดงภาพ ${(m.durationMs ?? 0) / 1000} → ${parsed.data.displayMs / 1000} วินาที` });
+    return c.json({ ok: true });
+  })
+
   .post("/:id/complete", async (c) => {
     const body = z.object({ sha256: z.string().regex(/^[0-9a-f]{64}$/) }).safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "invalid_body" }, 400);

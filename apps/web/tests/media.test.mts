@@ -103,3 +103,25 @@ test("preview → 302 ไป presigned URL", async () => {
   assert.equal(r.status, 302);
   assert.match(r.headers.get("location") ?? "", /X-Amz-Signature=/);
 });
+
+test("ภาพ (AD-123): อัปโหลดพร้อมเวลาแสดง · แก้เวลาแสดงได้ · วิดีโอแก้ไม่ได้ · ส่งใน manifest", async () => {
+  const image = { kind: "image", mime: "image/png", bytes: 500, originalName: "banner.png", width: 1920, height: 1080 };
+  assert.equal((await api("/api/admin/media/upload-url", "POST", sales, image)).body.error, "spec_mismatch", "ไม่ระบุเวลาแสดง");
+  const { mediaId } = (await api("/api/admin/media/upload-url", "POST", sales, { ...image, durationMs: 8000 })).body;
+  objects.set(await keyOf(mediaId), 500);
+  assert.equal((await api(`/api/admin/media/${mediaId}/complete`, "POST", sales, { sha256: SHA })).status, 200);
+  assert.equal((await api(`/api/admin/media/${mediaId}`, "PATCH", sales, { displayMs: 60_000 })).status, 400);
+  assert.equal((await api(`/api/admin/media/${mediaId}`, "PATCH", sales, { displayMs: 15_000 })).status, 200);
+  const item = (await api("/api/admin/media", "GET", sales)).body.media.find((m: any) => m.id === mediaId);
+  assert.equal(item.durationMs, 15_000);
+  const vid = (await api("/api/admin/media", "GET", sales)).body.media.find((m: any) => m.kind === "video" && m.ready);
+  assert.equal((await api(`/api/admin/media/${vid.id}`, "PATCH", sales, { displayMs: 5000 })).body.error, "not_image");
+  // manifest: จอได้เวลาแสดงภาพใน media.durationMs
+  const { buildManifest } = await import("../src/server/manifest");
+  const [c] = await db.insert(s.campaigns).values({ name: "ภาพ", kind: "system", status: "approved", startsAt: new Date(Date.now() - 1000) }).returning();
+  await db.insert(s.campaignTargets).values({ campaignId: c.id, projectCode: "CU" });
+  await db.insert(s.creatives).values({ campaignId: c.id, channel: "announcer_screen", mediaId });
+  const [dev] = await db.insert(s.devices).values({ code: "ANN-IMG", type: "announcer", projectCode: "CU", keyHash: "img" }).returning();
+  const items = (await buildManifest(db, dev)).manifest.items;
+  assert.deepEqual(items.map((i) => [i.media?.kind, i.media?.durationMs]), [["image", 15_000]]);
+});

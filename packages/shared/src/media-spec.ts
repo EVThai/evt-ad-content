@@ -10,8 +10,11 @@ export const MEDIA_LIMITS = {
 export type UploadKind = keyof typeof MEDIA_LIMITS;
 
 export const MEDIA_SPEC = {
-  /** ความยาวสูงสุดของวิดีโอ/เสียง (ms) */
+  /** ความยาวสูงสุดของวิดีโอ/เสียง และเวลาแสดงภาพสูงสุด (ms) */
   maxDurationMs: 30_000,
+  /** เวลาแสดงภาพ (AD-123): ต่ำสุด / ค่าเริ่มต้น (ms) */
+  minImageDisplayMs: 1_000,
+  defaultImageDisplayMs: 10_000,
   /** จอเป้าหมาย — แนวนอน 16:9 */
   screen: { width: 1920, height: 1080 },
   /** ความละเอียดต่ำสุดที่ยอมรับ (ขยายขึ้นจอแล้วยังดูได้) */
@@ -25,7 +28,10 @@ export type MediaMeta = { durationMs: number | null; width: number | null; heigh
 /** ข้อความภาษาไทยของทุกข้อที่ไม่ผ่าน · [] = ผ่าน */
 export function mediaSpecProblems(kind: MediaKind, m: MediaMeta): string[] {
   const out: string[] = [];
-  const { maxDurationMs, screen, minWidth, aspectTolerance } = MEDIA_SPEC;
+  const { maxDurationMs, screen, minWidth, aspectTolerance, minImageDisplayMs } = MEDIA_SPEC;
+  // ภาพ: durationMs = เวลาแสดงที่ผู้ใช้กำหนด (AD-123)
+  if (kind === "image" && (m.durationMs == null || m.durationMs < minImageDisplayMs || m.durationMs > maxDurationMs))
+    out.push(`เวลาแสดงภาพต้องอยู่ระหว่าง ${minImageDisplayMs / 1000}–${maxDurationMs / 1000} วินาที`);
   if (kind === "video" || kind === "audio") {
     if (m.durationMs == null) out.push("อ่านความยาวไฟล์ไม่ได้ — ตรวจว่าไฟล์เปิดเล่นได้ (วิดีโอควรเป็น H.264, เสียงเป็น MP3/AAC)");
     else if (m.durationMs > maxDurationMs) out.push(`ยาวเกิน ${maxDurationMs / 1000} วินาที (ไฟล์นี้ ${(m.durationMs / 1000).toFixed(1)} วินาที)`);
