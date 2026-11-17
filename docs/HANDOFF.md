@@ -6,7 +6,7 @@
 
 - มีโครงรีโปครบ: schema 20 ตาราง + migration `packages/db/drizzle/0000_init.sql`, API อุปกรณ์, API อัปโหลดสื่อ, cron, ตรรกะ manifest
 - ผ่าน `pnpm check-types`, `next build` และ `pnpm test` (116 ข้อ, หัวข้อ 6) · CI รันทุก push/PR · migration ถึง `0004`
-- Git: remote `origin` = https://github.com/ahanthrik/evt-ad-content (branch `main`)
+- Git: remote `origin` = https://github.com/ahanthrik/evt-ad-content · ทำงานบน branch `dev` แล้ว merge เข้า `main` · CI ผ่านครั้งแรก 2026-11-17
 - **หลังบ้านเฟส 1 ครบ (AD-101 – AD-115)** + รายงาน PoP (AD-401), สถานะอุปกรณ์ (AD-402), ลบ object R2 (AD-403), ประกาศฉุกเฉินฝั่งหลังบ้าน (AD-207): ผู้ใช้, โครงการ, คลังสื่อ, ผู้ลงโฆษณา, แคมเปญ (ข้อมูล/สื่อ/พื้นที่/workflow), กล่องอนุมัติของโครงการ, อุปกรณ์ + key, ดูตัวอย่าง manifest
 - R2 bucket `evt-ad-media` สร้างแล้ว (AD-004) แต่ยังไม่มี API token → ยังไม่เคยอัปโหลดเข้า R2 จริง
 - **ยังไม่มี:** Supabase/Vercel จริง (AD-003, AD-005, AD-006) · ทดสอบกับ PGlite และ `next dev` + PGlite เท่านั้น
@@ -106,7 +106,7 @@ pnpm --filter @evt/ad-db create-admin
 - บัญชีที่สร้าง/รีเซ็ตโดย super_admin (และจาก `create-admin`) ใช้รหัสชั่วคราว → API หลังบ้านตอบ 403 `password_change_required` และหน้าเว็บพาไป `/account/password` จนกว่าจะเปลี่ยนรหัส · route ใหม่ที่ต้องใช้ได้ระหว่างนั้นต้องตั้ง `allowMustChangePassword`
 - หน้าใหม่ในหลังบ้าน: วางใน `src/app/(admin)/` → เพิ่มใน `NAV` → เรียก `requireSection(href)` ต้นหน้า (ไม่มีสิทธิ์ = 404)
 
-### 5.1 สิ่งที่แอปบนอุปกรณ์ (evt-station-announcer) ต้องรู้ — สเปกเต็มที่ `packages/shared/src/manifest.ts`
+### 5.1 สิ่งที่แอปบนอุปกรณ์ (StationAnnouncer) ต้องรู้ — สเปกเต็มที่ `packages/shared/src/manifest.ts`
 
 | เรื่อง | รายละเอียด | งานฝั่งแอป |
 |---|---|---|
@@ -138,7 +138,7 @@ Test (`apps/web/tests/`, รันด้วย PGlite + migration จริง �
 | | |
 |---|---|
 | evt-fleet-mangement | ต้นทางโครงการ/สาย/ป้าย + Station API (`docs/api/station-api.md`) |
-| evt-station-announcer | แอปเสียงตามสาย (Kotlin, Compose, Room, Retrofit, TTS, Firebase) — งานเฟส 2 |
+| StationAnnouncer (`C:workspacesStationAnnouncer`) | แอปเสียงตามสาย (Kotlin, Compose, Room, Retrofit, TTS, Firebase) — งานเฟส 2 |
 | evt-office | ต้นแบบการ deploy Vercel + Supabase (`docs/VERCEL-SUPABASE.md`) |
 | Claude project "evt-station-announcer" | `claude/ad-platform-stack-recommendation.md` — เหตุผลการเลือก stack |
 
@@ -156,3 +156,4 @@ Test (`apps/web/tests/`, รันด้วย PGlite + migration จริง �
 | 2026-11-17 | Claude (กับ Ahanthrik) | เฟส 1 ครบ: AD-102 โครงการ · AD-105 ผู้ลงโฆษณา · AD-103 คลังสื่อ · AD-104 สเปกไฟล์ · AD-106 แคมเปญ · AD-107 สื่อในแคมเปญ · AD-108 พื้นที่ · AD-109 workflow (migration `0002`) · AD-110 กล่องอนุมัติ · AD-111 อุปกรณ์ · AD-112 ดูตัวอย่าง manifest · `pnpm test` 93 ข้อ + เปิดทุกหน้าบน `next dev` แล้ว 200 | ขอยืนยันการตีความ D-5 (16:9, 1280×720–1920×1080) · ทดสอบอัปโหลด R2 จริงเมื่อมี token · ต่อ AD-403 |
 | 2026-11-17 | Claude (กับ Ahanthrik) | AD-403 purge-media (migration `0003`) · AD-401 รายงาน PoP + CSV · AD-402 สถานะอุปกรณ์ + เตือนหน้าแรก · AD-207 ประกาศฉุกเฉินฝั่งหลังบ้าน + FCM (migration `0004`) · `pnpm test` 110 ข้อ · หัวข้อ 5.1 สรุปสัญญากับแอป | ไม่ได้แตะ evt-station-announcer (มีงานค้างไม่ commit บน branch `feature/provided-by-footer`) · เฟส 4 ต้องตัดสินใจเชิงธุรกิจก่อน |
 | 2026-11-17 | Claude (กับ Ahanthrik) | รีวิวโค้ดทั้งวัน (2 agent) แล้วแก้บั๊กที่ยืนยันได้: open redirect ด้วย `%09` ใน `?next=` · login lockout ถูกข้ามด้วยคำขอพร้อมกัน (ใช้ advisory lock) · โครงการเปิด "ต้องอนุมัติ" ทีหลังแล้วโฆษณาค้าง · สื่อของแคมเปญที่ถูกปฏิเสธถูกลบได้ · rollup ขึ้นกับ timezone ของ session · สร้างซ้ำพร้อมกันตอบ 500 → 409 · `pnpm test` 116 ข้อ | ยังไม่ได้ push (รอคำยืนยัน) · คิวที่เหลือติด infra (AD-003/005/006, token R2) / รีโปแอป / การตัดสินใจเฟส 4 |
+| 2026-11-17 | Claude (กับ Ahanthrik) | push 31 commit → CI บน GitHub ผ่าน · แยก branch `dev` · แอป Android ใช้รีโป `StationAnnouncer` (ไม่ใช่ evt-station-announcer) | งานแอปเฟส 2 เริ่มที่ AD-201 ใน StationAnnouncer |
