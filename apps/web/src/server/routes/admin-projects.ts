@@ -7,7 +7,11 @@ import { z } from "zod";
 import { getDb, schema } from "@evt/ad-db";
 import { audit } from "../audit";
 import { canAccessProject, requireAdmin, type AdminEnv } from "../auth";
-import { listCategories, listProjects } from "../projects";
+import { syncRefs } from "../jobs";
+import { lastProjectSync, listCategories, listProjects } from "../projects";
+
+/** กดดึงข้อมูลซ้ำได้ไม่ถี่กว่านี้ (Station API เป็นของระบบโครงการเดินรถ) */
+const SYNC_MIN_INTERVAL_MS = 60 * 1000;
 
 const s = schema;
 
@@ -21,6 +25,27 @@ export const adminProjectRoutes = new Hono<AdminEnv>()
   .use(requireAdmin(["super_admin", "project_admin"]))
 
   .get("/", async (c) => c.json({ projects: await listProjects(c.get("user")), categories: await listCategories() }))
+
+  // ดึงโครงการ/สาย/ป้ายจากระบบโครงการเดินรถ (Station API ชุดเดียวกับ StationAnnouncer) — งานเดียวกับ cron sync-refs
+  .post("/sync", requireAdmin(["super_admin"]), async (c) => {
+    const last = await lastProjectSync();
+    if (last && Date.now() - last.getTime() < SYNC_MIN_INTERVAL_MS)
+      return c.json({ error: "too_soon", message: "เพิ่งดึงข้อมูลไป รอสักครู่แล้วลองใหม่" }, 429);
+    if (!process.env.STATION_API_BASE_URL?.trim() || !process.env.STATION_API_KEY?.trim())
+      return c.json({ error: "not_configured", message: "ยังไม่ได้ตั้งค่า Station API (STATION_API_BASE_URL / STATION_API_KEY)" }, 503);
+    let result: Awaited<ReturnType<typeof syncRefs>>;
+    try {
+      result = await syncRefs();
+    } catch (e) {
+      console.error(e);
+      return c.json({ error: "sync_failed", message: "ดึงข้อมูลจากระบบโครงการเดินรถไม่สำเร็จ — ลองใหม่ภายหลัง" }, 502);
+    }
+    const summary = Object.entries(result.detail)
+      .map(([code, d]) => `${code}: ${d.routes} สาย ${d.stops} ป้าย${d.skippedNoLocation ? ` (ข้าม ${d.skippedNoLocation} ป้ายไม่มีพิกัด)` : ""}`)
+      .join(" · ");
+    await audit({ userId: c.get("user").id, action: "update", entity: "project", detail: `ดึงข้อมูลจากระบบโครงการเดินรถ ${result.projects} โครงการ · ${summary}` });
+    return c.json({ ok: true, ...result });
+  })
 
   .put("/:code/settings", async (c) => {
     const code = c.req.param("code");

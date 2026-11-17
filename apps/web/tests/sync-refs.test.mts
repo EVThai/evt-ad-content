@@ -43,6 +43,40 @@ test("ใช้ endpoint + header เดียวกับแอป · ข้า
   assert.deepEqual(seq.map((x: any) => x.stopId).sort(), [101, 103]);
 });
 
+test("ปุ่มดึงข้อมูล (AD-118): super_admin เท่านั้น · ถี่เกิน 1 นาที → 429 · ไม่ได้ตั้งค่า → 503 · audit", async () => {
+  const { app } = await import("../src/server/app");
+  const bcrypt = (await import("bcryptjs")).default;
+  const hash = await bcrypt.hash("pw", 4);
+  await db.insert(s.users).values([
+    { evtUsername: "root", displayName: "Root", passwordHash: hash, role: "super_admin" },
+    { evtUsername: "pa", displayName: "PA", passwordHash: hash, role: "project_admin" },
+  ]);
+  const cookieFor = async (username: string) => {
+    // login ผ่าน app.request ตรง (fetch ปลอมใช้แค่ Station API)
+    const res = await app.request("/api/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username, password: "pw" }) });
+    return res.headers.get("set-cookie")?.split(";")[0] ?? "";
+  };
+  const sync = async (cookie: string) => {
+    const res = await app.request("/api/admin/projects/sync", { method: "POST", headers: { cookie } });
+    return { status: res.status, body: await res.json() };
+  };
+  const root = await cookieFor("root");
+  assert.equal((await sync(await cookieFor("pa"))).status, 403);
+  // เพิ่ง sync ในเทสต์ก่อนหน้า → ถี่เกิน
+  assert.equal((await sync(root)).body.error, "too_soon");
+  await db.update(s.projectRefs).set({ syncedAt: new Date(Date.now() - 120e3) });
+  const ok = await sync(root);
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.projects, 1);
+  const [log] = (await db.select().from(s.auditLogs).where(eq(s.auditLogs.entity, "project"))).slice(-1);
+  assert.match(log.detail, /ดึงข้อมูลจากระบบโครงการเดินรถ 1 โครงการ · CU: 1 สาย 2 ป้าย \(ข้าม 1 ป้ายไม่มีพิกัด\)/);
+  await db.update(s.projectRefs).set({ syncedAt: new Date(Date.now() - 120e3) });
+  const saved = process.env.STATION_API_KEY;
+  delete process.env.STATION_API_KEY;
+  assert.equal((await sync(root)).body.error, "not_configured");
+  process.env.STATION_API_KEY = saved;
+});
+
 test("โครงการหายจาก fleet → active=false (ไม่ลบ)", async () => {
   projects = [{ project_code: "KU", project_name: "เกษตร" }];
   await syncRefs();

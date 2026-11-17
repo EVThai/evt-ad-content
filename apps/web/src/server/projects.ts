@@ -1,6 +1,6 @@
 // โครงการ (สำเนาจาก evt-fleet-mangement — ห้ามแก้ชื่อ/สาย/ป้ายที่นี่) + การตั้งค่าที่ระบบนี้เป็นเจ้าของ
 // ใช้ทั้ง API (/api/admin/projects) และหน้า /projects
-import { and, asc, count, eq, inArray } from "drizzle-orm";
+import { and, asc, count, eq, inArray, max } from "drizzle-orm";
 import { getDb, schema, type Db } from "@evt/ad-db";
 import type { SessionUser } from "./auth";
 
@@ -19,6 +19,8 @@ export type ProjectSummary = {
   routes: number;
   stops: number;
   devices: number;
+  /** ดึงจากระบบโครงการเดินรถครั้งล่าสุด (ISO) */
+  syncedAt: string;
 };
 
 /** โครงการที่ผู้ใช้เห็น — project_admin เห็นเฉพาะที่ดูแล */
@@ -59,9 +61,16 @@ export async function listProjects(user: SessionUser, db: Db = getDb()): Promise
     routes: routes.get(ref.projectCode) ?? 0,
     stops: stops.get(ref.projectCode) ?? 0,
     devices: devices.get(ref.projectCode) ?? 0,
+    syncedAt: ref.syncedAt.toISOString(),
   }));
 }
 
 export async function listCategories(db: Db = getDb()) {
   return db.select().from(s.categories).orderBy(asc(s.categories.code));
+}
+
+/** เวลาที่ sync จากระบบโครงการเดินรถล่าสุด (ทุกโครงการ) · null = ยังไม่เคย */
+export async function lastProjectSync(db: Db = getDb()) {
+  const [r] = await db.select({ at: max(s.projectRefs.syncedAt) }).from(s.projectRefs);
+  return r?.at ?? null;
 }

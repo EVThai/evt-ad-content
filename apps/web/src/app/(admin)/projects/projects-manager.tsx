@@ -13,7 +13,7 @@ export function ProjectsManager({ projects, categories }: { projects: ProjectSum
   if (projects.length === 0)
     return (
       <p className="mt-6 rounded-xl border border-dashed border-gray-300 bg-white p-4 text-sm text-gray-500">
-        ยังไม่มีโครงการ — รอ sync จาก evt-fleet-mangement (AD-006) หรือบัญชีนี้ยังไม่ได้ผูกกับโครงการ
+        ยังไม่มีโครงการ — กด ยังไม่มีโครงการ — รอ sync จาก evt-fleet-mangement (AD-006) หรือบัญชีนี้ยังไม่ได้ผูกกับโครงการquot;ดึงข้อมูลโครงการยังไม่มีโครงการ — รอ sync จาก evt-fleet-mangement (AD-006) หรือบัญชีนี้ยังไม่ได้ผูกกับโครงการquot; ด้านบน (ผู้ดูแลระบบ) หรือบัญชีนี้ยังไม่ได้ผูกกับโครงการ
       </p>
     );
   const catName = new Map(categories.map((c) => [c.code, c.name]));
