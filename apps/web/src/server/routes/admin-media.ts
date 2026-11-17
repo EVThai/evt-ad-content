@@ -4,7 +4,7 @@ import { and, desc, eq, isNull } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { getDb, schema } from "@evt/ad-db";
-import { MEDIA_KINDS, MEDIA_LIMITS, mediaSpecProblems } from "@evt/ad-shared";
+import { MEDIA_LIMITS, mediaSpecProblems, type UploadKind } from "@evt/ad-shared";
 import { audit } from "../audit";
 import { requireAdmin, type AdminEnv, type SessionUser } from "../auth";
 import { mediaInUse } from "../manifest";
@@ -14,7 +14,8 @@ import { storage } from "../r2";
 export { MEDIA_LIMITS };
 
 const requestSchema = z.object({
-  kind: z.enum(MEDIA_KINDS),
+  // อัปโหลดได้เฉพาะชนิดใน MEDIA_LIMITS (ไม่มีไฟล์เสียงล้วน — AD-122)
+  kind: z.enum(Object.keys(MEDIA_LIMITS) as [UploadKind, ...UploadKind[]]),
   mime: z.string(),
   bytes: z.number().int().positive(),
   originalName: z.string().min(1).max(200),

@@ -40,6 +40,8 @@ const keyOf = async (id: string) => (await db.select().from(s.mediaAssets).where
 
 test("ขอ URL: ชนิดไม่รองรับ / ใหญ่เกิน → 400 · ถูกต้อง → presigned PUT", async () => {
   assert.equal((await api("/api/admin/media/upload-url", "POST", sales, { ...video, mime: "video/avi" })).body.error, "unsupported_type");
+  // ไฟล์เสียงล้วนเลิกใช้ (AD-122)
+  assert.equal((await api("/api/admin/media/upload-url", "POST", sales, { kind: "audio", mime: "audio/mpeg", bytes: 10, originalName: "a.mp3", durationMs: 1000 })).status, 400);
   assert.equal((await api("/api/admin/media/upload-url", "POST", sales, { ...video, bytes: 300 * 1024 * 1024 })).body.error, "file_too_large");
   const spec = await api("/api/admin/media/upload-url", "POST", sales, { ...video, durationMs: 45_000, width: 1080, height: 1920 });
   assert.equal(spec.body.error, "spec_mismatch");

@@ -116,10 +116,10 @@ describe("target", () => {
     assert.deepEqual((await run(sign)).names, []);
   });
 
-  test("เสียงตามสาย: target ป้าย = geofence รัศมีเริ่มต้น 300 m · ทั้งโครงการ = ไม่มี geofence", async () => {
-    await mk("ใกล้ป้าย", "system", {}, { stopId: 102 }, "announcer_audio");
-    await mk("ใกล้ป้าย 500", "system", { geofenceRadiusM: 500 }, { stopId: 101 }, "announcer_audio");
-    await mk("ทั้งโครงการ", "system", {}, {}, "announcer_audio");
+  test("จอในรถ: target ป้าย = geofence รัศมีเริ่มต้น 300 m · ทั้งโครงการ = ไม่มี geofence", async () => {
+    await mk("ใกล้ป้าย", "system", {}, { stopId: 102 }, "announcer_screen");
+    await mk("ใกล้ป้าย 500", "system", { geofenceRadiusM: 500 }, { stopId: 101 }, "announcer_screen");
+    await mk("ทั้งโครงการ", "system", {}, {}, "announcer_screen");
     const r = await run(ann);
     const by = new Map(r.manifest.items.map((i, n) => [r.names[n], i.geofence]));
     assert.deepEqual(by.get("ใกล้ป้าย"), { stopIds: [102], radiusM: 300 });
@@ -129,12 +129,12 @@ describe("target", () => {
 });
 
 describe("creative และสื่อ", () => {
-  test("ช่องทางต้องตรงกับประเภทอุปกรณ์", async () => {
+  test("ช่องทางต้องตรงกับประเภทอุปกรณ์ · creative เสียงล้วนแบบเก่า (เลิกใช้) ไม่ส่งให้จอในรถ", async () => {
     await mk("จอป้าย", "system");
-    await mk("เสียง", "system", {}, {}, "announcer_audio");
+    await mk("เสียงเก่า", "system", {}, {}, "announcer_audio");
     await mk("จอในรถ", "system", {}, {}, "announcer_screen");
     assert.deepEqual((await run(sign)).names, ["จอป้าย"]);
-    assert.deepEqual((await run(ann)).names.sort(), ["จอในรถ", "เสียง"].sort());
+    assert.deepEqual((await run(ann)).names, ["จอในรถ"]);
   });
 
   test("สื่อยังไม่มี sha256 หรือถูกลบ ไม่ขึ้น · creative ปิดใช้ ไม่ขึ้น", async () => {

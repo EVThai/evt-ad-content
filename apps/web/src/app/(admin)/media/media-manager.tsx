@@ -4,7 +4,7 @@
 // ไฟล์ไม่ผ่านเซิร์ฟเวอร์ของเรา (Vercel รับ body ได้ราว 4.5 MB)
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import { MEDIA_SPEC, mediaSpecProblems, type MEDIA_LIMITS, type MediaKind, type MediaMeta as Meta } from "@evt/ad-shared";
+import { MEDIA_SPEC, mediaSpecProblems, type MEDIA_LIMITS, type MediaKind, type MediaMeta as Meta, type UploadKind } from "@evt/ad-shared";
 import { FaCloudUploadAlt, FaUpload } from "react-icons/fa";
 import type { MediaListItem } from "@/server/routes/admin-media";
 
@@ -16,8 +16,8 @@ const btn = "rounded-xl border border-gray-300 px-3 py-1 text-sm hover:bg-gray-5
 const formatBytes = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 const formatDuration = (ms: number | null) => (ms == null ? "" : `${(ms / 1000).toFixed(1)} s`);
 
-function kindOf(mime: string, limits: Limits): MediaKind | null {
-  for (const k of Object.keys(limits) as MediaKind[]) if ((limits[k].mimes as readonly string[]).includes(mime)) return k;
+function kindOf(mime: string, limits: Limits): UploadKind | null {
+  for (const k of Object.keys(limits) as UploadKind[]) if ((limits[k].mimes as readonly string[]).includes(mime)) return k;
   return null;
 }
 
@@ -177,10 +177,10 @@ export function MediaManager({ media, limits }: { media: MediaListItem[]; limits
         </label>
         <p className="mt-2 text-sm text-gray-500">หรือลากไฟล์มาวางที่นี่</p>
         <p className="mt-3 text-xs text-gray-500">
-          {(Object.keys(limits) as MediaKind[]).map((k) => `${KIND_LABELS[k]} ≤ ${formatBytes(limits[k].maxBytes)}`).join(" · ")}
+          {(Object.keys(limits) as UploadKind[]).map((k) => `${KIND_LABELS[k]} ≤ ${formatBytes(limits[k].maxBytes)}`).join(" · ")}
         </p>
         <p className="mt-1 text-xs text-gray-500">
-          วิดีโอ/เสียงยาวไม่เกิน {MEDIA_SPEC.maxDurationMs / 1000} วินาที · วิดีโอ/ภาพแนวนอน 16:9 ระหว่าง {MEDIA_SPEC.minWidth}×
+          วิดีโอยาวไม่เกิน {MEDIA_SPEC.maxDurationMs / 1000} วินาที · วิดีโอ/ภาพแนวนอน 16:9 ระหว่าง {MEDIA_SPEC.minWidth}×
           {Math.round((MEDIA_SPEC.minWidth * MEDIA_SPEC.screen.height) / MEDIA_SPEC.screen.width)} ถึง {MEDIA_SPEC.screen.width}×{MEDIA_SPEC.screen.height} · วิดีโอ H.264
         </p>
         {status && (

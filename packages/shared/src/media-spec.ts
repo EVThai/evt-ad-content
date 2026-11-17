@@ -2,11 +2,12 @@
 // ตัดสินแล้ว: ยาวไม่เกิน 30 s · จอ 1920×1080 แนวนอน · ยังรอ: ขนาดไฟล์สูงสุด (ใช้ค่าด้านล่างไปก่อน), ระดับเสียง (AD-502)
 import type { MediaKind } from "./enums";
 
+/** ชนิดที่อัปโหลดได้ — ไม่มีไฟล์เสียงล้วน (AD-122: จอในรถใช้ภาพ/วิดีโอ, เสียงมากับวิดีโอ) */
 export const MEDIA_LIMITS = {
   video: { mimes: ["video/mp4"], maxBytes: 200 * 1024 * 1024 },
   image: { mimes: ["image/jpeg", "image/png", "image/webp"], maxBytes: 10 * 1024 * 1024 },
-  audio: { mimes: ["audio/mpeg", "audio/aac", "audio/mp4"], maxBytes: 20 * 1024 * 1024 },
-} as const satisfies Record<MediaKind, { mimes: readonly string[]; maxBytes: number }>;
+} as const satisfies Partial<Record<MediaKind, { mimes: readonly string[]; maxBytes: number }>>;
+export type UploadKind = keyof typeof MEDIA_LIMITS;
 
 export const MEDIA_SPEC = {
   /** ความยาวสูงสุดของวิดีโอ/เสียง (ms) */

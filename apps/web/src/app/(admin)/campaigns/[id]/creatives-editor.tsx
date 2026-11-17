@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { CHANNEL_MEDIA_KINDS, CHANNELS, type Channel, type MediaKind } from "@evt/ad-shared";
+import { ACTIVE_CHANNELS, CHANNEL_MEDIA_KINDS, type ActiveChannel, type MediaKind } from "@evt/ad-shared";
 import type { CreativeItem } from "@/server/routes/admin-creatives";
 import { CHANNEL_LABELS } from "../labels";
 
@@ -23,7 +23,7 @@ export function CreativesEditor({
   readOnly: boolean;
 }) {
   const router = useRouter();
-  const [channel, setChannel] = useState<Channel>("smart_sign");
+  const [channel, setChannel] = useState<ActiveChannel>("smart_sign");
   const [mediaId, setMediaId] = useState("");
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -99,12 +99,12 @@ export function CreativesEditor({
             <select
               value={channel}
               onChange={(e) => {
-                setChannel(e.target.value as Channel);
+                setChannel(e.target.value as ActiveChannel);
                 setMediaId("");
               }}
               className={input}
             >
-              {CHANNELS.map((ch) => (
+              {ACTIVE_CHANNELS.map((ch) => (
                 <option key={ch} value={ch}>
                   {CHANNEL_LABELS[ch]}
                 </option>
@@ -113,8 +113,8 @@ export function CreativesEditor({
           </label>
           <label className="block">
             <span className="text-sm font-medium">สื่อจากคลัง</span>
-            <select value={mediaId} onChange={(e) => setMediaId(e.target.value)} required={channel === "announcer_audio"} className={input}>
-              <option value="">{channel === "announcer_audio" ? "— เลือกไฟล์เสียง —" : "— ไม่มี (ข้อความอย่างเดียว) —"}</option>
+            <select value={mediaId} onChange={(e) => setMediaId(e.target.value)} className={input}>
+              <option value="">— ไม่มี (ข้อความอย่างเดียว) —</option>
               {usable.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.originalName}
@@ -123,12 +123,10 @@ export function CreativesEditor({
             </select>
             {usable.length === 0 && <span className="mt-1 block text-xs text-gray-500">ยังไม่มีสื่อชนิดที่ใช้ได้ — อัปโหลดที่เมนูคลังสื่อ</span>}
           </label>
-          {channel !== "announcer_audio" && (
-            <label className="block sm:col-span-2">
-              <span className="text-sm font-medium">ข้อความวิ่ง (ไม่บังคับ)</span>
-              <input maxLength={500} value={text} onChange={(e) => setText(e.target.value)} className={input} />
-            </label>
-          )}
+          <label className="block sm:col-span-2">
+            <span className="text-sm font-medium">ข้อความวิ่ง (ไม่บังคับ)</span>
+            <input maxLength={500} value={text} onChange={(e) => setText(e.target.value)} className={input} />
+          </label>
           <div className="sm:col-span-2">
             <button type="submit" disabled={busy} className="rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-dark disabled:opacity-60">
               เพิ่มสื่อ

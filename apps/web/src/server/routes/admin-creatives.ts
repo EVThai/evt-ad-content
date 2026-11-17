@@ -1,11 +1,11 @@
 // creative ของแคมเปญ (AD-107) — หนึ่งแคมเปญมีได้หลายช่องทาง/หลายชิ้น
-// announcer_audio = ไฟล์เสียง · announcer_screen / smart_sign = วิดีโอ/ภาพ และ/หรือข้อความวิ่ง
+// announcer_screen (จอในรถ) / smart_sign (จอป้าย) = วิดีโอ/ภาพ และ/หรือข้อความวิ่ง · announcer_audio เลิกใช้ (AD-122)
 // แก้ได้เมื่อแก้แคมเปญได้ (ร่าง/ถูกปฏิเสธ) · สื่อต้องอัปโหลดเสร็จและผู้ใช้มองเห็นในคลังสื่อ
 import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { getDb, schema } from "@evt/ad-db";
-import { CHANNELS, CHANNEL_MEDIA_KINDS } from "@evt/ad-shared";
+import { ACTIVE_CHANNELS, CHANNEL_MEDIA_KINDS, type Channel } from "@evt/ad-shared";
 import { audit } from "../audit";
 import { requireAdmin, type AdminEnv, type SessionUser } from "../auth";
 import { EDITABLE_STATUSES, canManage, getCampaign } from "../campaigns";
@@ -14,7 +14,7 @@ const s = schema;
 
 const creativeSchema = z
   .object({
-    channel: z.enum(CHANNELS),
+    channel: z.enum(ACTIVE_CHANNELS),
     mediaId: z.uuid().nullable().default(null),
     /** ข้อความวิ่ง / คำบรรยาย */
     text: z.string().trim().max(500).nullable().default(null),
@@ -23,12 +23,11 @@ const creativeSchema = z
   .transform((v) => ({ ...v, text: v.text || null }))
   .superRefine((v, ctx) => {
     if (!v.mediaId && !v.text) ctx.addIssue({ code: "custom", path: ["mediaId"], message: "ต้องมีสื่อหรือข้อความอย่างน้อยหนึ่งอย่าง" });
-    if (v.channel === "announcer_audio" && !v.mediaId) ctx.addIssue({ code: "custom", path: ["mediaId"], message: "จอในรถ (เสียง) ต้องมีไฟล์เสียง" });
   });
 
 export type CreativeItem = {
   id: string;
-  channel: (typeof CHANNELS)[number];
+  channel: Channel;
   active: boolean;
   text: string | null;
   lang: string | null;
