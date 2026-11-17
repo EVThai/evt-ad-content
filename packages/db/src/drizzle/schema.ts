@@ -277,6 +277,8 @@ export const mediaAssets = pgTable("media_assets", {
   createdAt: createdAt(),
   /** ลบแบบ soft — object ใน R2 ถูกลบโดยงาน cron หลังพ้นระยะเก็บ */
   deletedAt: ts("deleted_at"),
+  /** งาน purge-media ลบ object ใน R2 แล้ว (แถวยังอยู่เพราะ creative/play log อ้างถึง) */
+  purgedAt: ts("purged_at"),
 });
 
 export const creatives = pgTable(

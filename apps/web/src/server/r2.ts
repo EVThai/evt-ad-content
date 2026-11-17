@@ -1,6 +1,6 @@
 // Cloudflare R2 ผ่าน S3 API — bucket เป็น private เสมอ เข้าถึงด้วย presigned URL เท่านั้น
 // ห้ามใช้ r2.dev ใน production (Cloudflare จำกัด rate และไม่ใช่ช่องทางสำหรับ production)
-import { GetObjectCommand, HeadObjectCommand, NotFound, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, NotFound, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { env } from "./env";
 
@@ -41,5 +41,11 @@ export async function headObject(key: string) {
   }
 }
 
-/** จุดเรียก R2 ที่ route ใช้ — test แทนที่ฟังก์ชันใน object นี้ได้โดยไม่ต้องต่อ R2 จริง */
-export const storage = { presignUpload, presignDownload, headObject };
+/** ลบ object — ไม่มีอยู่แล้วก็ถือว่าสำเร็จ (S3 DeleteObject เป็น idempotent) */
+export async function deleteObject(key: string) {
+  const { client, bucket } = r2();
+  await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+}
+
+/** จุดเรียก R2 ที่ route/งานเบื้องหลังใช้ — test แทนที่ฟังก์ชันใน object นี้ได้โดยไม่ต้องต่อ R2 จริง */
+export const storage = { presignUpload, presignDownload, headObject, deleteObject };

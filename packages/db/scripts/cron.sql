@@ -17,3 +17,4 @@ revoke all on function public.evt_ad_run_job(text) from public, anon, authentica
 select cron.schedule('evt-ad-sync-refs',    '10 20 * * *', $$select public.evt_ad_run_job('sync-refs')$$);
 select cron.schedule('evt-ad-rollup-plays', '17 * * * *',  $$select public.evt_ad_run_job('rollup-plays')$$);
 select cron.schedule('evt-ad-purge',        '40 20 * * *', $$select public.evt_ad_run_job('purge')$$);
+select cron.schedule('evt-ad-purge-media',  '50 20 * * *', $$select public.evt_ad_run_job('purge-media')$$);

@@ -1,6 +1,8 @@
 // งานเบื้องหลัง — เรียกผ่าน /api/cron/<job> (Vercel Cron หรือ pg_cron + pg_net)
-import { inArray, notInArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, notInArray, or, sql } from "drizzle-orm";
 import { getDb, schema as s } from "@evt/ad-db";
+import { mediaInUse } from "./manifest";
+import { storage } from "./r2";
 import { stationApi } from "./station-api";
 
 /** sync โครงการ/สาย/ป้าย จาก Station API — ไม่ลบแถว แค่ mark active=false เมื่อหายไป */
@@ -81,5 +83,45 @@ export async function purge() {
   return { playLogs: logs.rowCount ?? 0, sessions: sessions.rowCount ?? 0 };
 }
 
-export const JOBS = { "sync-refs": syncRefs, "rollup-plays": rollupPlays, purge } as const;
+/** ลบ object ใน R2 ที่ไม่ใช้แล้ว (AD-403) — แถว media_assets ยังอยู่ แค่บันทึก purged_at
+ * - สื่อที่ผู้ใช้ลบ (soft) เกิน MEDIA_DELETE_GRACE_DAYS วัน — เผื่อกู้คืนด้วยมือ
+ * - อัปโหลดค้าง (ไม่เคย complete) เกิน 1 วัน — ทำเครื่องหมายลบไปด้วย
+ * ข้ามสื่อที่ยังมีแคมเปญใช้อยู่ (ไม่ควรเกิด แต่กันไว้) · ทำทีละ MEDIA_PURGE_BATCH แถว ที่เหลือรอรอบถัดไป */
+export const MEDIA_DELETE_GRACE_DAYS = 7;
+const MEDIA_PURGE_BATCH = 200;
+
+export async function purgeMedia() {
+  const db = getDb();
+  const now = new Date();
+  const graceCutoff = new Date(now.getTime() - MEDIA_DELETE_GRACE_DAYS * 86400e3);
+  const abandonedCutoff = new Date(now.getTime() - 86400e3);
+  const rows = await db
+    .select({ id: s.mediaAssets.id, key: s.mediaAssets.r2Key, deletedAt: s.mediaAssets.deletedAt })
+    .from(s.mediaAssets)
+    .where(
+      and(
+        isNull(s.mediaAssets.purgedAt),
+        or(
+          lt(s.mediaAssets.deletedAt, graceCutoff),
+          and(isNull(s.mediaAssets.deletedAt), isNull(s.mediaAssets.sha256), lt(s.mediaAssets.createdAt, abandonedCutoff)),
+        ),
+      ),
+    )
+    .limit(MEDIA_PURGE_BATCH);
+
+  let purged = 0;
+  let skippedInUse = 0;
+  for (const m of rows) {
+    if (await mediaInUse(db, m.id)) {
+      skippedInUse++;
+      continue;
+    }
+    await storage.deleteObject(m.key);
+    await db.update(s.mediaAssets).set({ purgedAt: now, deletedAt: m.deletedAt ?? now }).where(eq(s.mediaAssets.id, m.id));
+    purged++;
+  }
+  return { purged, skippedInUse, more: rows.length === MEDIA_PURGE_BATCH };
+}
+
+export const JOBS = { "sync-refs": syncRefs, "rollup-plays": rollupPlays, purge, "purge-media": purgeMedia } as const;
 export type JobName = keyof typeof JOBS;
