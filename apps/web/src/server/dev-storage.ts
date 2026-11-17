@@ -9,13 +9,16 @@ import { safeEqual } from "./crypto";
 
 export const devStorageEnabled = () => process.env.NODE_ENV !== "production" && !process.env.R2_ACCOUNT_ID?.trim();
 
-const ROOT = path.resolve(process.cwd(), ".dev-storage");
 const sign = (key: string) => createHmac("sha256", "evt-ad-dev-storage").update(key).digest("hex").slice(0, 32);
 
-/** key ของสื่อ (media/YYYY/MM/<uuid>.<ext>) → path ในโฟลเดอร์ — กัน ../ ออกนอกโฟลเดอร์ */
+/**
+ * key ของสื่อ (media/YYYY/MM/<uuid>.<ext>) → path ในโฟลเดอร์ — กัน ../ ออกนอกโฟลเดอร์
+ * เขียน path.join(process.cwd(), ".dev-storage", …) ตรงๆ ให้ bundler รู้ขอบเขต (ไม่งั้น trace ทั้งโปรเจกต์ตอน build)
+ */
 function fileOf(key: string) {
-  if (!/^media\/\d{4}\/\d{2}\/[0-9a-f-]{36}\.[a-z0-9]{2,5}$/.test(key)) return null;
-  return path.join(ROOT, ...key.split("/"));
+  const m = /^media\/(\d{4})\/(\d{2})\/([0-9a-f-]{36}\.[a-z0-9]{2,5})$/.exec(key);
+  if (!m) return null;
+  return path.join(process.cwd(), ".dev-storage", "media", m[1], m[2], m[3]);
 }
 
 export const devUrl = (key: string) => `/api/dev-storage/${key}?sig=${sign(key)}`;
