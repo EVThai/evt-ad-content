@@ -2,7 +2,9 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import type { DeviceType } from "@evt/ad-shared";
 import type { TargetItem } from "@/server/routes/admin-targets";
+import { DEVICE_TYPE_LABELS } from "../labels";
 
 type Scope = "project" | "route" | "stop" | "device";
 type Options = {
@@ -74,7 +76,7 @@ export function TargetsEditor({
       : scope === "stop"
         ? (options?.stops ?? []).map((st) => ({ id: String(st.id), name: st.name }))
         : scope === "device"
-          ? (options?.devices ?? []).map((d) => ({ id: d.id, name: `${d.name} (${d.type === "smart_sign" ? "จอป้าย" : "เสียงตามสาย"})` }))
+          ? (options?.devices ?? []).map((d) => ({ id: d.id, name: `${d.name} (${DEVICE_TYPE_LABELS[d.type as DeviceType] ?? d.type})` }))
           : [];
 
   return (

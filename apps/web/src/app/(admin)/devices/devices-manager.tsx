@@ -5,8 +5,9 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { SILENT_HOURS, type DeviceHealth, type DeviceType } from "@evt/ad-shared";
 import type { DeviceListItem } from "@/server/routes/admin-devices";
+import { DEVICE_TYPE_LABELS } from "../campaigns/labels";
 
-const TYPE_LABELS: Record<DeviceType, string> = { announcer: "เสียงตามสาย", smart_sign: "จอป้าย" };
+const TYPE_LABELS = DEVICE_TYPE_LABELS;
 const HEALTH: Record<DeviceHealth, { label: string; style: string }> = {
   online: { label: "ออนไลน์", style: "bg-emerald-100 text-emerald-800" },
   offline: { label: "ไม่ได้เชื่อมต่อสักพัก", style: "bg-gray-100 text-gray-700" },

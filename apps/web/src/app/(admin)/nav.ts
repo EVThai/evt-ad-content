@@ -12,7 +12,7 @@ export const NAV: readonly NavItem[] = [
   { href: "/media", icon: "media", label: "คลังสื่อ", desc: "อัปโหลดวิดีโอ ภาพ เสียง (เก็บใน Cloudflare R2)", roles: ["super_admin", "sales", "project_admin"], task: "AD-103" },
   { href: "/advertisers", icon: "advertisers", label: "ผู้ลงโฆษณา", desc: "ชื่อองค์กรผู้ลงโฆษณา", roles: ["super_admin", "sales"], task: "AD-105" },
   { href: "/projects", icon: "projects", label: "โครงการ", desc: "หมวดที่ห้ามแสดง · การอนุมัติโฆษณา · สัดส่วนคอนเทนต์โครงการ", roles: ["super_admin", "project_admin"], task: "AD-102" },
-  { href: "/devices", icon: "devices", label: "อุปกรณ์", desc: "แอปเสียงตามสายและจอป้าย — ลงทะเบียน ออก key สถานะ", roles: ["super_admin", "project_admin"], task: "AD-111" },
+  { href: "/devices", icon: "devices", label: "อุปกรณ์", desc: "เสียงตามสาย (เสียง + จอในรถ) และจอป้าย — ลงทะเบียน ออก key สถานะ", roles: ["super_admin", "project_admin"], task: "AD-111" },
   { href: "/emergency", icon: "emergency", label: "ประกาศฉุกเฉิน", desc: "ส่งข้อความด่วนให้ทุกอุปกรณ์ในโครงการเล่น/แสดงทันที", roles: ["super_admin", "project_admin"], task: "AD-207" },
   { href: "/reports", icon: "reports", label: "รายงาน", desc: "Proof-of-Play รายวัน ต่อแคมเปญ / โครงการ / อุปกรณ์", roles: ALL, task: "AD-401" },
 ];
