@@ -91,7 +91,6 @@ pnpm --filter @evt/ad-db create-admin
 
 | ที่ | เรื่อง | งาน |
 |---|---|---|
-| `routes/admin-media.ts` | HeadObject ตรวจขนาดจริงใน R2 ก่อนเปิดใช้ | AD-103 |
 | `server/manifest.ts` | เสียงตามสาย + target ระดับสาย ยังปล่อยผ่านทั้งโครงการ | AD-501 |
 | `routes/auth.ts` | การล็อก 15 นาทีต่ออีเมลอาจถูกใช้กันเจ้าของบัญชีไม่ให้ login ได้ | — |
 

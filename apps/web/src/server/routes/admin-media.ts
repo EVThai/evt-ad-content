@@ -1,15 +1,16 @@
 // อัปโหลดสื่อ: (1) ขอ URL → (2) browser PUT ไฟล์ตรงเข้า R2 → (3) แจ้งว่าเสร็จพร้อม sha256 ที่ browser คำนวณ
 import { randomUUID } from "crypto";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { getDb, schema } from "@evt/ad-db";
 import { MEDIA_KINDS } from "@evt/ad-shared";
 import { audit } from "../audit";
-import { requireAdmin, type AdminEnv } from "../auth";
-import { presignUpload } from "../r2";
+import { requireAdmin, type AdminEnv, type SessionUser } from "../auth";
+import { mediaInUse } from "../manifest";
+import { storage } from "../r2";
 
-/** สเปกไฟล์ที่รับ — ปรับตามสเปกจอจริง */
+/** สเปกไฟล์ที่รับ (D-5: ขนาดสูงสุดยังเป็นค่าชั่วคราว) */
 export const MEDIA_LIMITS = {
   video: { mimes: ["video/mp4"], maxBytes: 200 * 1024 * 1024 },
   image: { mimes: ["image/jpeg", "image/png", "image/webp"], maxBytes: 10 * 1024 * 1024 },
@@ -36,8 +37,59 @@ const EXT: Record<string, string> = {
   "audio/mp4": "m4a",
 };
 
+const s = schema;
+
+/** project_admin เห็น/ลบได้เฉพาะสื่อที่ตัวเองอัปโหลด (สื่อยังไม่ผูกโครงการ) · role อื่นเห็นทั้งหมด */
+const ownScope = (u: SessionUser) => (u.role === "project_admin" ? eq(s.mediaAssets.uploadedBy, u.id) : undefined);
+
+export type MediaListItem = {
+  id: string;
+  kind: string;
+  mime: string;
+  originalName: string;
+  bytes: number;
+  durationMs: number | null;
+  width: number | null;
+  height: number | null;
+  ready: boolean;
+  createdAt: string;
+};
+
+export async function listMedia(u: SessionUser): Promise<MediaListItem[]> {
+  const rows = await getDb()
+    .select()
+    .from(s.mediaAssets)
+    .where(and(isNull(s.mediaAssets.deletedAt), ownScope(u)))
+    .orderBy(desc(s.mediaAssets.createdAt))
+    .limit(500);
+  return rows.map((m) => ({
+    id: m.id,
+    kind: m.kind,
+    mime: m.mime,
+    originalName: m.originalName,
+    bytes: m.bytes,
+    durationMs: m.durationMs,
+    width: m.width,
+    height: m.height,
+    ready: m.sha256 !== null,
+    createdAt: m.createdAt.toISOString(),
+  }));
+}
+
+async function findOwn(u: SessionUser, id: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const [m] = await getDb()
+    .select()
+    .from(s.mediaAssets)
+    .where(and(eq(s.mediaAssets.id, id), isNull(s.mediaAssets.deletedAt), ownScope(u)))
+    .limit(1);
+  return m ?? null;
+}
+
 export const adminMediaRoutes = new Hono<AdminEnv>()
   .use(requireAdmin(["super_admin", "sales", "project_admin"]))
+
+  .get("/", async (c) => c.json({ media: await listMedia(c.get("user")), limits: MEDIA_LIMITS }))
 
   .post("/upload-url", async (c) => {
     const parsed = requestSchema.safeParse(await c.req.json().catch(() => null));
@@ -50,7 +102,7 @@ export const adminMediaRoutes = new Hono<AdminEnv>()
     const id = randomUUID();
     const now = new Date();
     const key = `media/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/${id}.${EXT[b.mime]}`;
-    await getDb().insert(schema.mediaAssets).values({
+    await getDb().insert(s.mediaAssets).values({
       id,
       r2Key: key,
       kind: b.kind,
@@ -63,19 +115,46 @@ export const adminMediaRoutes = new Hono<AdminEnv>()
       uploadedBy: c.get("user").id,
     });
     await audit({ userId: c.get("user").id, action: "create", entity: "media", entityId: id, detail: `${b.kind} ${b.bytes} bytes` });
-    return c.json({ mediaId: id, uploadUrl: await presignUpload(key, b.mime), headers: { "Content-Type": b.mime } });
+    return c.json({ mediaId: id, uploadUrl: await storage.presignUpload(key, b.mime), headers: { "Content-Type": b.mime } });
   })
 
+  // ยืนยันว่าอัปโหลดครบ: ขนาดใน R2 ต้องตรงกับที่แจ้งตอนขอ URL แล้วจึงบันทึก sha256 (สื่อพร้อมใช้)
+  // sha256 คำนวณที่ browser — อุปกรณ์ตรวจซ้ำหลังดาวน์โหลด ถ้าไม่ตรงจะไม่เล่น
   .post("/:id/complete", async (c) => {
     const body = z.object({ sha256: z.string().regex(/^[0-9a-f]{64}$/) }).safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "invalid_body" }, 400);
-    // TODO: HeadObject ตรวจขนาดจริงใน R2 ให้ตรงกับที่แจ้ง ก่อนเปิดให้ใช้
-    const res = await getDb()
-      .update(schema.mediaAssets)
-      .set({ sha256: body.data.sha256 })
-      .where(and(eq(schema.mediaAssets.id, c.req.param("id")), eq(schema.mediaAssets.uploadedBy, c.get("user").id), isNull(schema.mediaAssets.sha256)))
-      .returning({ id: schema.mediaAssets.id });
-    if (!res.length) return c.json({ error: "not_found" }, 404);
-    await audit({ userId: c.get("user").id, action: "update", entity: "media", entityId: res[0].id, detail: "อัปโหลดเสร็จ (ยืนยัน sha256)" });
+    const me = c.get("user");
+    const db = getDb();
+    const [m] = await db
+      .select()
+      .from(s.mediaAssets)
+      .where(and(eq(s.mediaAssets.id, c.req.param("id")), eq(s.mediaAssets.uploadedBy, me.id), isNull(s.mediaAssets.sha256), isNull(s.mediaAssets.deletedAt)))
+      .limit(1);
+    if (!m) return c.json({ error: "not_found" }, 404);
+    const head = await storage.headObject(m.r2Key);
+    if (!head) return c.json({ error: "not_uploaded", message: "ยังไม่พบไฟล์ใน R2 — อัปโหลดไม่สำเร็จ" }, 409);
+    if (head.bytes !== m.bytes)
+      return c.json({ error: "size_mismatch", message: `ขนาดไฟล์ใน R2 (${head.bytes} bytes) ไม่ตรงกับที่แจ้ง (${m.bytes} bytes)` }, 409);
+    await db.update(s.mediaAssets).set({ sha256: body.data.sha256 }).where(eq(s.mediaAssets.id, m.id));
+    await audit({ userId: me.id, action: "update", entity: "media", entityId: m.id, detail: "อัปโหลดเสร็จ (ตรวจขนาดใน R2 + บันทึก sha256)" });
+    return c.json({ ok: true });
+  })
+
+  // ดูตัวอย่างในหลังบ้าน — redirect ไป presigned URL อายุสั้น
+  .get("/:id/preview", async (c) => {
+    const m = await findOwn(c.get("user"), c.req.param("id"));
+    if (!m || !m.sha256) return c.json({ error: "not_found" }, 404);
+    return c.redirect(await storage.presignDownload(m.r2Key), 302);
+  })
+
+  // ลบแบบ soft — object ใน R2 ถูกลบโดยงาน cron ภายหลัง (AD-403) · ใช้อยู่ในแคมเปญที่ยังไม่จบ = ลบไม่ได้
+  .delete("/:id", async (c) => {
+    const me = c.get("user");
+    const m = await findOwn(me, c.req.param("id"));
+    if (!m) return c.json({ error: "not_found" }, 404);
+    const db = getDb();
+    if (await mediaInUse(db, m.id)) return c.json({ error: "in_use", message: "สื่อนี้ยังใช้อยู่ในแคมเปญ — เอาออกจากแคมเปญก่อน" }, 409);
+    await db.update(s.mediaAssets).set({ deletedAt: new Date() }).where(eq(s.mediaAssets.id, m.id));
+    await audit({ userId: me.id, action: "delete", entity: "media", entityId: m.id, detail: m.originalName.slice(0, 100) });
     return c.json({ ok: true });
   });

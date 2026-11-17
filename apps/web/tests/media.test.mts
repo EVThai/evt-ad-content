@@ -1,0 +1,97 @@
+// คลังสื่อ (AD-103) — ขอ URL, ตรวจขนาดใน R2 ก่อนเปิดใช้, สิทธิ์ project_admin, ลบสื่อที่ใช้อยู่ไม่ได้
+// R2 แทนด้วย stub ใน storage (ไม่ต่อ R2 จริง)
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import bcrypt from "bcryptjs";
+import { eq } from "drizzle-orm";
+import { createTestDb, s } from "./helpers/db.mts";
+
+const db = await createTestDb();
+const { app } = await import("../src/server/app");
+const { storage } = await import("../src/server/r2");
+const objects = new Map<string, number>(); // r2Key → ขนาดที่ "อัปโหลด" แล้ว
+storage.headObject = async (key: string) => (objects.has(key) ? { bytes: objects.get(key)!, contentType: null } : null);
+
+const PASSWORD = "Passw0rd-12345";
+const hash = await bcrypt.hash(PASSWORD, 10);
+await db.insert(s.projectRefs).values({ projectCode: "CU", name: "จุฬา" });
+const [, pa] = await db
+  .insert(s.users)
+  .values([
+    { email: "sales@evthai.com", displayName: "Sales", passwordHash: hash, role: "sales" },
+    { email: "pa@evthai.com", displayName: "PA", passwordHash: hash, role: "project_admin" },
+  ])
+  .returning();
+await db.insert(s.userProjects).values({ userId: pa.id, projectCode: "CU" });
+
+const cookieFor = async (email: string) =>
+  (await app.request("/api/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: PASSWORD }) }))
+    .headers.get("set-cookie")
+    ?.split(";")[0] ?? "";
+const api = async (path: string, method: string, cookie: string, body?: unknown) => {
+  const res = await app.request(path, { method, headers: { "content-type": "application/json", cookie }, body: body === undefined ? undefined : JSON.stringify(body) });
+  return { status: res.status, headers: res.headers, body: res.status === 302 ? null : await res.json() };
+};
+const sales = await cookieFor("sales@evthai.com");
+const paC = await cookieFor("pa@evthai.com");
+const SHA = "a".repeat(64);
+const video = { kind: "video", mime: "video/mp4", bytes: 1000, originalName: "ad.mp4", durationMs: 30000, width: 1920, height: 1080 };
+const keyOf = async (id: string) => (await db.select().from(s.mediaAssets).where(eq(s.mediaAssets.id, id)))[0].r2Key;
+
+test("ขอ URL: ชนิดไม่รองรับ / ใหญ่เกิน → 400 · ถูกต้อง → presigned PUT", async () => {
+  assert.equal((await api("/api/admin/media/upload-url", "POST", sales, { ...video, mime: "video/avi" })).body.error, "unsupported_type");
+  assert.equal((await api("/api/admin/media/upload-url", "POST", sales, { ...video, bytes: 300 * 1024 * 1024 })).body.error, "file_too_large");
+  const r = await api("/api/admin/media/upload-url", "POST", sales, video);
+  assert.equal(r.status, 200);
+  assert.match(r.body.uploadUrl, /X-Amz-Signature=/);
+  assert.equal(r.body.headers["Content-Type"], "video/mp4");
+});
+
+test("complete: ยังไม่มีไฟล์ / ขนาดไม่ตรง → 409 · ตรง → พร้อมใช้ · ซ้ำ → 404", async () => {
+  const { mediaId } = (await api("/api/admin/media/upload-url", "POST", sales, video)).body;
+  assert.equal((await api(`/api/admin/media/${mediaId}/complete`, "POST", sales, { sha256: SHA })).body.error, "not_uploaded");
+  objects.set(await keyOf(mediaId), 999);
+  assert.equal((await api(`/api/admin/media/${mediaId}/complete`, "POST", sales, { sha256: SHA })).body.error, "size_mismatch");
+  objects.set(await keyOf(mediaId), 1000);
+  assert.equal((await api(`/api/admin/media/${mediaId}/complete`, "POST", sales, { sha256: SHA })).status, 200);
+  assert.equal((await api(`/api/admin/media/${mediaId}/complete`, "POST", sales, { sha256: SHA })).status, 404);
+  const item = (await api("/api/admin/media", "GET", sales)).body.media.find((m: any) => m.id === mediaId);
+  assert.deepEqual([item.ready, item.durationMs, item.width], [true, 30000, 1920]);
+});
+
+test("complete ได้เฉพาะคนที่อัปโหลด", async () => {
+  const { mediaId } = (await api("/api/admin/media/upload-url", "POST", sales, video)).body;
+  objects.set(await keyOf(mediaId), 1000);
+  assert.equal((await api(`/api/admin/media/${mediaId}/complete`, "POST", paC, { sha256: SHA })).status, 404);
+});
+
+test("project_admin เห็น/ลบเฉพาะสื่อของตัวเอง · sales เห็นทั้งหมด", async () => {
+  const { mediaId } = (await api("/api/admin/media/upload-url", "POST", paC, { ...video, originalName: "pa.mp4" })).body;
+  const paList = (await api("/api/admin/media", "GET", paC)).body.media;
+  assert.deepEqual(paList.map((m: any) => m.originalName), ["pa.mp4"]);
+  assert.ok((await api("/api/admin/media", "GET", sales)).body.media.length >= 4);
+  const salesItem = (await api("/api/admin/media", "GET", sales)).body.media.find((m: any) => m.originalName === "ad.mp4");
+  assert.equal((await api(`/api/admin/media/${salesItem.id}`, "DELETE", paC)).status, 404);
+  assert.equal((await api(`/api/admin/media/${mediaId}`, "DELETE", paC)).status, 200);
+  assert.equal((await api("/api/admin/media", "GET", paC)).body.media.length, 0);
+});
+
+test("ลบสื่อที่ใช้อยู่ในแคมเปญไม่ได้ · ลบแล้วอุปกรณ์/manifest ไม่เห็น", async () => {
+  const ready = (await api("/api/admin/media", "GET", sales)).body.media.find((m: any) => m.ready);
+  const [c] = await db.insert(s.campaigns).values({ name: "x", kind: "system", status: "approved", startsAt: new Date(Date.now() - 1000) }).returning();
+  const [cr] = await db.insert(s.creatives).values({ campaignId: c.id, channel: "smart_sign", mediaId: ready.id }).returning();
+  assert.equal((await api(`/api/admin/media/${ready.id}`, "DELETE", sales)).body.error, "in_use");
+  await db.update(s.campaigns).set({ status: "ended" }).where(eq(s.campaigns.id, c.id));
+  assert.equal((await api(`/api/admin/media/${ready.id}`, "DELETE", sales)).status, 200);
+  assert.equal((await api(`/api/admin/media/${ready.id}/preview`, "GET", sales)).status, 404);
+  void cr;
+});
+
+test("preview → 302 ไป presigned URL", async () => {
+  const { mediaId } = (await api("/api/admin/media/upload-url", "POST", sales, video)).body;
+  objects.set(await keyOf(mediaId), 1000);
+  await api(`/api/admin/media/${mediaId}/complete`, "POST", sales, { sha256: SHA });
+  const r = await api(`/api/admin/media/${mediaId}/preview`, "GET", sales);
+  assert.equal(r.status, 302);
+  assert.match(r.headers.get("location") ?? "", /X-Amz-Signature=/);
+});

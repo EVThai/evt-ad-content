@@ -5,7 +5,7 @@ import { getDb, schema } from "@evt/ad-db";
 import { playLogBatchSchema, type PlayLogBatchResponse } from "@evt/ad-shared";
 import { requireDevice, type DeviceEnv } from "../device-auth";
 import { buildManifest } from "../manifest";
-import { presignDownload } from "../r2";
+import { storage } from "../r2";
 
 export const deviceRoutes = new Hono<DeviceEnv>()
   .use(requireDevice)
@@ -40,7 +40,7 @@ export const deviceRoutes = new Hono<DeviceEnv>()
       .where(and(eq(schema.mediaAssets.id, id), isNull(schema.mediaAssets.deletedAt)))
       .limit(1);
     if (!m) return c.json({ error: "not_found" }, 404);
-    return c.redirect(await presignDownload(m.key), 302);
+    return c.redirect(await storage.presignDownload(m.key), 302);
   })
 
   // proof-of-play — ส่งเป็นชุด, ส่งซ้ำได้ (dedupe ด้วย device_id + client_log_id)

@@ -1,0 +1,211 @@
+"use client";
+
+// อัปโหลดสื่อตรงเข้า R2: อ่าน metadata + คำนวณ sha256 ใน browser → ขอ presigned URL → PUT → ยืนยัน
+// ไฟล์ไม่ผ่านเซิร์ฟเวอร์ของเรา (Vercel รับ body ได้ราว 4.5 MB)
+import { useRouter } from "next/navigation";
+import { useRef, useState } from "react";
+import type { MediaKind } from "@evt/ad-shared";
+import type { MEDIA_LIMITS, MediaListItem } from "@/server/routes/admin-media";
+
+type Limits = typeof MEDIA_LIMITS;
+type Meta = { durationMs: number | null; width: number | null; height: number | null };
+
+const KIND_LABELS: Record<MediaKind, string> = { video: "วิดีโอ", image: "ภาพ", audio: "เสียง" };
+const btn = "rounded-md border border-slate-300 px-3 py-1 text-sm hover:bg-slate-50 disabled:opacity-60";
+
+const formatBytes = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+const formatDuration = (ms: number | null) => (ms == null ? "" : `${(ms / 1000).toFixed(1)} s`);
+
+function kindOf(mime: string, limits: Limits): MediaKind | null {
+  for (const k of Object.keys(limits) as MediaKind[]) if ((limits[k].mimes as readonly string[]).includes(mime)) return k;
+  return null;
+}
+
+/** ความยาว/ความละเอียดจาก element ของ browser — อ่านไม่ได้ = null (ไม่ขวางการอัปโหลด) */
+function readMeta(file: File, kind: MediaKind): Promise<Meta> {
+  const url = URL.createObjectURL(file);
+  const done = (m: Meta) => {
+    URL.revokeObjectURL(url);
+    return m;
+  };
+  return new Promise((resolve) => {
+    const fail = () => resolve(done({ durationMs: null, width: null, height: null }));
+    if (kind === "image") {
+      const img = new Image();
+      img.onload = () => resolve(done({ durationMs: null, width: img.naturalWidth, height: img.naturalHeight }));
+      img.onerror = fail;
+      img.src = url;
+      return;
+    }
+    const el = document.createElement(kind === "video" ? "video" : "audio");
+    el.preload = "metadata";
+    el.onloadedmetadata = () => {
+      const v = el as HTMLVideoElement;
+      resolve(
+        done({
+          durationMs: Number.isFinite(el.duration) ? Math.round(el.duration * 1000) : null,
+          width: kind === "video" ? v.videoWidth || null : null,
+          height: kind === "video" ? v.videoHeight || null : null,
+        }),
+      );
+    };
+    el.onerror = fail;
+    el.src = url;
+  });
+}
+
+async function sha256Hex(file: File) {
+  const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** PUT ด้วย XHR เพื่อให้มี progress */
+function putWithProgress(url: string, file: File, headers: Record<string, string>, onProgress: (pct: number) => void) {
+  return new Promise<void>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", url);
+    for (const [k, v] of Object.entries(headers)) xhr.setRequestHeader(k, v);
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(Math.round((e.loaded / e.total) * 100));
+    xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(`R2 ตอบ ${xhr.status}`)));
+    xhr.onerror = () => reject(new Error("อัปโหลดไป R2 ไม่สำเร็จ (เครือข่าย/CORS)"));
+    xhr.send(file);
+  });
+}
+
+async function postJson<T>(url: string, body: unknown): Promise<T> {
+  const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const data = (await res.json().catch(() => ({}))) as T & { error?: string; message?: string };
+  if (!res.ok) throw new Error(data.message ?? data.error ?? `ผิดพลาด (${res.status})`);
+  return data;
+}
+
+export function MediaManager({ media, limits }: { media: MediaListItem[]; limits: Limits }) {
+  const router = useRouter();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [status, setStatus] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function upload(file: File) {
+    setError(null);
+    const kind = kindOf(file.type, limits);
+    if (!kind) return setError(`ไม่รองรับไฟล์ชนิด ${file.type || "ไม่ทราบ"}`);
+    if (file.size > limits[kind].maxBytes) return setError(`ไฟล์${KIND_LABELS[kind]}ต้องไม่เกิน ${formatBytes(limits[kind].maxBytes)}`);
+    setBusy(true);
+    try {
+      setStatus("กำลังอ่านไฟล์…");
+      const [meta, sha256] = await Promise.all([readMeta(file, kind), sha256Hex(file)]);
+      setStatus("กำลังขอสิทธิ์อัปโหลด…");
+      const up = await postJson<{ mediaId: string; uploadUrl: string; headers: Record<string, string> }>("/api/admin/media/upload-url", {
+        kind,
+        mime: file.type,
+        bytes: file.size,
+        originalName: file.name.slice(0, 200),
+        ...meta,
+      });
+      await putWithProgress(up.uploadUrl, file, up.headers, (pct) => setStatus(`กำลังอัปโหลด ${pct}%`));
+      setStatus("กำลังตรวจไฟล์…");
+      await postJson(`/api/admin/media/${up.mediaId}/complete`, { sha256 });
+      setStatus(null);
+      if (fileRef.current) fileRef.current.value = "";
+      router.refresh();
+    } catch (e) {
+      setStatus(null);
+      setError(e instanceof Error ? e.message : "อัปโหลดไม่สำเร็จ");
+    }
+    setBusy(false);
+  }
+
+  async function remove(m: MediaListItem) {
+    if (!confirm(`ลบ ${m.originalName}?`)) return;
+    setError(null);
+    const res = await fetch(`/api/admin/media/${m.id}`, { method: "DELETE" });
+    if (!res.ok) {
+      const data = (await res.json().catch(() => ({}))) as { message?: string };
+      setError(data.message ?? "ลบไม่สำเร็จ");
+    }
+    router.refresh();
+  }
+
+  const accept = Object.values(limits)
+    .flatMap((l) => l.mimes)
+    .join(",");
+
+  return (
+    <div className="mt-6 space-y-4">
+      <div className="rounded-lg border border-slate-200 bg-white p-5">
+        <label className="block text-sm font-medium" htmlFor="media-file">
+          อัปโหลดไฟล์
+        </label>
+        <input
+          id="media-file"
+          ref={fileRef}
+          type="file"
+          accept={accept}
+          disabled={busy}
+          onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])}
+          className="mt-2 block w-full text-sm"
+        />
+        <p className="mt-2 text-xs text-slate-500">
+          {(Object.keys(limits) as MediaKind[]).map((k) => `${KIND_LABELS[k]} ≤ ${formatBytes(limits[k].maxBytes)}`).join(" · ")}
+        </p>
+        {status && (
+          <p role="status" className="mt-2 text-sm text-slate-700">
+            {status}
+          </p>
+        )}
+        {error && (
+          <p role="alert" className="mt-2 text-sm text-red-600">
+            {error}
+          </p>
+        )}
+      </div>
+
+      {media.length === 0 ? (
+        <p className="text-sm text-slate-500">ยังไม่มีสื่อ</p>
+      ) : (
+        <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+          <table className="w-full min-w-[640px] text-left text-sm">
+            <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
+              <tr>
+                <th className="px-4 py-2 font-medium">ไฟล์</th>
+                <th className="px-4 py-2 font-medium">ชนิด</th>
+                <th className="px-4 py-2 font-medium">ขนาด / ความยาว</th>
+                <th className="px-4 py-2 font-medium">สถานะ</th>
+                <th className="px-4 py-2" />
+              </tr>
+            </thead>
+            <tbody>
+              {media.map((m) => (
+                <tr key={m.id} className="border-b border-slate-100 last:border-0">
+                  <td className="max-w-xs truncate px-4 py-3" title={m.originalName}>
+                    {m.originalName}
+                  </td>
+                  <td className="px-4 py-3">{KIND_LABELS[m.kind as MediaKind] ?? m.kind}</td>
+                  <td className="px-4 py-3">
+                    {formatBytes(m.bytes)}
+                    {m.width && m.height ? ` · ${m.width}×${m.height}` : ""}
+                    {m.durationMs != null ? ` · ${formatDuration(m.durationMs)}` : ""}
+                  </td>
+                  <td className="px-4 py-3">{m.ready ? "พร้อมใช้" : <span className="text-amber-700">อัปโหลดไม่เสร็จ</span>}</td>
+                  <td className="px-4 py-3">
+                    <div className="flex justify-end gap-2">
+                      {m.ready && (
+                        <a href={`/api/admin/media/${m.id}/preview`} target="_blank" rel="noreferrer" className={btn}>
+                          ดู
+                        </a>
+                      )}
+                      <button type="button" className={btn} onClick={() => remove(m)}>
+                        ลบ
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}

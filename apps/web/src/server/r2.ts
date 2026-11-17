@@ -1,6 +1,6 @@
 // Cloudflare R2 ผ่าน S3 API — bucket เป็น private เสมอ เข้าถึงด้วย presigned URL เท่านั้น
 // ห้ามใช้ r2.dev ใน production (Cloudflare จำกัด rate และไม่ใช่ช่องทางสำหรับ production)
-import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { GetObjectCommand, HeadObjectCommand, NotFound, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { env } from "./env";
 
@@ -23,8 +23,23 @@ export async function presignUpload(key: string, contentType: string) {
   });
 }
 
-/** URL ให้อุปกรณ์ดาวน์โหลด */
+/** URL ให้อุปกรณ์ดาวน์โหลด / หลังบ้านดูตัวอย่าง */
 export async function presignDownload(key: string) {
   const { client, bucket } = r2();
   return getSignedUrl(client, new GetObjectCommand({ Bucket: bucket, Key: key }), { expiresIn: env.downloadTtl() });
 }
+
+/** ขนาด/ชนิดของ object จริงใน R2 · null = ไม่มี object (ยังไม่ได้อัปโหลด) */
+export async function headObject(key: string) {
+  const { client, bucket } = r2();
+  try {
+    const r = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
+    return { bytes: r.ContentLength ?? 0, contentType: r.ContentType ?? null };
+  } catch (e) {
+    if (e instanceof NotFound || (e as { name?: string }).name === "NotFound") return null;
+    throw e;
+  }
+}
+
+/** จุดเรียก R2 ที่ route ใช้ — test แทนที่ฟังก์ชันใน object นี้ได้โดยไม่ต้องต่อ R2 จริง */
+export const storage = { presignUpload, presignDownload, headObject };
