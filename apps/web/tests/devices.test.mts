@@ -90,6 +90,26 @@ test("ดูตัวอย่าง manifest (AD-112): ตรงกับที
   assert.equal((await api(`/api/admin/devices/${deviceId}/manifest?at=tomorrow`, "GET", C.pa)).status, 400);
 });
 
+test("สถานะ (AD-402): ไม่เคยเชื่อมต่อ → ออนไลน์หลังถาม manifest → เงียบเมื่อเกิน 6 ชม. · manifest ล่าสุดหรือยัง", async () => {
+  const status = async () => (await api("/api/admin/devices?freshness=1", "GET", C.pa)).body.devices.find((d: any) => d.id === deviceId);
+  await db.update(s.devices).set({ lastSeenAt: null, lastManifestEtag: null }).where(eq(s.devices.id, deviceId));
+  assert.deepEqual([(await status()).health, (await status()).manifestUpToDate], ["never", null]);
+  await manifest(key);
+  assert.deepEqual([(await status()).health, (await status()).manifestUpToDate], ["online", true]);
+  // มีแคมเปญใหม่ที่ขึ้นเครื่องนี้ → เครื่องยังไม่ได้ของใหม่จนกว่าจะถามอีกครั้ง
+  const [m] = await db.select().from(s.mediaAssets).limit(1);
+  const [c] = await db.insert(s.campaigns).values({ name: "ใหม่", kind: "system", status: "approved", startsAt: new Date(Date.now() - 1000) }).returning();
+  await db.insert(s.campaignTargets).values({ campaignId: c.id, projectCode: "CU" });
+  await db.insert(s.creatives).values({ campaignId: c.id, channel: "smart_sign", mediaId: m.id });
+  assert.equal((await status()).manifestUpToDate, false);
+  await manifest(key);
+  assert.equal((await status()).manifestUpToDate, true);
+  await db.update(s.devices).set({ lastSeenAt: new Date(Date.now() - 2 * 3600e3) }).where(eq(s.devices.id, deviceId));
+  assert.equal((await status()).health, "offline");
+  await db.update(s.devices).set({ lastSeenAt: new Date(Date.now() - 7 * 3600e3) }).where(eq(s.devices.id, deviceId));
+  assert.equal((await status()).health, "silent");
+});
+
 test("ปิดใช้ → API อุปกรณ์ตอบ 401 · เปิดกลับใช้ได้ · จอป้ายเอาป้ายออกไม่ได้", async () => {
   await api(`/api/admin/devices/${deviceId}`, "PATCH", C.pa, { active: false });
   assert.equal((await manifest(key)).status, 401);

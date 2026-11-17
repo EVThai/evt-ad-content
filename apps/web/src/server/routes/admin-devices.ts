@@ -4,10 +4,11 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { getDb, schema } from "@evt/ad-db";
-import { DEVICE_TYPES } from "@evt/ad-shared";
+import { DEVICE_TYPES, healthOf, type DeviceHealth } from "@evt/ad-shared";
 import { audit } from "../audit";
 import { canAccessProject, requireAdmin, type AdminEnv, type SessionUser } from "../auth";
 import { randomToken, sha256Hex } from "../crypto";
+import { manifestFreshness } from "../device-status";
 import { buildManifest } from "../manifest";
 
 const s = schema;
@@ -46,9 +47,13 @@ export type DeviceListItem = {
   appVersion: string | null;
   lastSeenAt: string | null;
   active: boolean;
+  health: DeviceHealth;
+  /** เครื่องได้ manifest ล่าสุดแล้ว · null = ไม่ได้ตรวจ */
+  manifestUpToDate: boolean | null;
 };
 
-export async function listDevices(u: SessionUser, db: Db = getDb()): Promise<DeviceListItem[]> {
+/** withFreshness = เทียบ ETag กับ manifest ปัจจุบัน (คำนวณ manifest ทีละเครื่อง — ใช้ในหน้าอุปกรณ์เท่านั้น) */
+export async function listDevices(u: SessionUser, db: Db = getDb(), withFreshness = false): Promise<DeviceListItem[]> {
   if (u.projectCodes !== null && !u.projectCodes.length) return [];
   const rows = await db
     .select({ d: s.devices, projectName: s.projectRefs.name, stopName: s.stopRefs.nameTh })
@@ -57,6 +62,8 @@ export async function listDevices(u: SessionUser, db: Db = getDb()): Promise<Dev
     .leftJoin(s.stopRefs, eq(s.stopRefs.stopId, s.devices.stopId))
     .where(u.projectCodes === null ? undefined : inArray(s.devices.projectCode, u.projectCodes))
     .orderBy(asc(s.devices.code));
+  const fresh = withFreshness ? await manifestFreshness(rows.map((r) => r.d)) : new Map<string, boolean | null>();
+  const now = new Date();
   return rows.map(({ d, projectName, stopName }) => ({
     id: d.id,
     code: d.code,
@@ -69,6 +76,8 @@ export async function listDevices(u: SessionUser, db: Db = getDb()): Promise<Dev
     appVersion: d.appVersion,
     lastSeenAt: d.lastSeenAt?.toISOString() ?? null,
     active: d.active,
+    health: healthOf(d.lastSeenAt, now),
+    manifestUpToDate: fresh.get(d.id) ?? null,
   }));
 }
 
@@ -108,7 +117,7 @@ function newKey() {
 export const adminDeviceRoutes = new Hono<AdminEnv>()
   .use(requireAdmin(["super_admin", "project_admin"]))
 
-  .get("/", async (c) => c.json({ devices: await listDevices(c.get("user")) }))
+  .get("/", async (c) => c.json({ devices: await listDevices(c.get("user"), getDb(), c.req.query("freshness") === "1") }))
 
   // ป้ายของโครงการ สำหรับเลือกตอนลงทะเบียนจอป้าย
   .get("/stops", async (c) => {

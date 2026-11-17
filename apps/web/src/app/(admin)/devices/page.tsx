@@ -5,7 +5,7 @@ import { DevicesManager } from "./devices-manager";
 
 export default async function DevicesPage() {
   const { user, item } = await requireSection("/devices");
-  const [devices, projects] = await Promise.all([listDevices(user), listProjects(user)]);
+  const [devices, projects] = await Promise.all([listDevices(user, undefined, true), listProjects(user)]);
   return (
     <div>
       <h1 className="text-2xl font-semibold">{item.label}</h1>

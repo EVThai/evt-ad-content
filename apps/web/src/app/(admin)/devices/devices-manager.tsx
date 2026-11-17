@@ -3,10 +3,16 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import type { DeviceType } from "@evt/ad-shared";
+import { SILENT_HOURS, type DeviceHealth, type DeviceType } from "@evt/ad-shared";
 import type { DeviceListItem } from "@/server/routes/admin-devices";
 
 const TYPE_LABELS: Record<DeviceType, string> = { announcer: "เสียงตามสาย", smart_sign: "จอป้าย" };
+const HEALTH: Record<DeviceHealth, { label: string; style: string }> = {
+  online: { label: "ออนไลน์", style: "bg-emerald-100 text-emerald-800" },
+  offline: { label: "ไม่ได้เชื่อมต่อสักพัก", style: "bg-slate-100 text-slate-700" },
+  silent: { label: `เงียบเกิน ${SILENT_HOURS} ชม.`, style: "bg-red-100 text-red-700" },
+  never: { label: "ยังไม่เคยเชื่อมต่อ", style: "bg-amber-100 text-amber-800" },
+};
 const input = "mt-1 w-full rounded-md border border-slate-300 px-3 py-2 focus:border-slate-500 focus:outline-none";
 const btn = "rounded-md border border-slate-300 px-3 py-1 text-sm hover:bg-slate-50 disabled:opacity-60";
 
@@ -181,7 +187,7 @@ export function DevicesManager({ devices, projects }: { devices: DeviceListItem[
               <tr>
                 <th className="px-4 py-2 font-medium">อุปกรณ์</th>
                 <th className="px-4 py-2 font-medium">โครงการ / ตำแหน่ง</th>
-                <th className="px-4 py-2 font-medium">เชื่อมต่อล่าสุด</th>
+                <th className="px-4 py-2 font-medium">สถานะ / เชื่อมต่อล่าสุด</th>
                 <th className="px-4 py-2" />
               </tr>
             </thead>
@@ -200,7 +206,13 @@ export function DevicesManager({ devices, projects }: { devices: DeviceListItem[
                     {d.projectName}
                     <div className="text-slate-500">{d.type === "smart_sign" ? (d.stopName ?? "—") : d.vehicleRef ? `รถ ${d.vehicleRef}` : ""}</div>
                   </td>
-                  <td className="px-4 py-3">{fmt(d.lastSeenAt)}</td>
+                  <td className="px-4 py-3">
+                    {d.active ? (
+                      <span className={`rounded-full px-2 py-0.5 text-xs ${HEALTH[d.health].style}`}>{HEALTH[d.health].label}</span>
+                    ) : null}
+                    <div className="mt-1 text-slate-500">{fmt(d.lastSeenAt)}</div>
+                    {d.manifestUpToDate === false && <div className="text-amber-700">ยังไม่ได้คอนเทนต์ล่าสุด</div>}
+                  </td>
                   <td className="px-4 py-3">
                     <div className="flex justify-end gap-2">
                       <Link href={`/devices/${d.id}/manifest`} className={btn}>

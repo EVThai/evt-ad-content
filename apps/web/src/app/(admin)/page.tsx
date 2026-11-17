@@ -1,14 +1,55 @@
-// หน้าแรกหลังบ้าน — การ์ดเมนูตาม role (หน้าจริงแต่ละเมนูอยู่ในคิวงาน docs/TASK-QUEUE.md)
+// หน้าแรกหลังบ้าน — สิ่งที่ต้องทำตาม role (อุปกรณ์เงียบ, งานรออนุมัติ) + การ์ดเมนู
 import Link from "next/link";
+import { SILENT_HOURS } from "@evt/ad-shared";
+import { listCampaigns } from "@/server/campaigns";
 import { requireUser } from "@/server/page-auth";
+import { listApprovals } from "@/server/routes/admin-approvals";
+import { listDevices } from "@/server/routes/admin-devices";
+import { isApprover } from "@/server/workflow";
 import { navFor } from "./nav";
 
 export default async function Home() {
   const user = await requireUser();
+  const seesDevices = user.role === "super_admin" || user.role === "project_admin";
+  const [devices, approvals, campaigns] = await Promise.all([
+    seesDevices ? listDevices(user) : Promise.resolve([]),
+    seesDevices ? listApprovals(user) : Promise.resolve([]),
+    isApprover(user) ? listCampaigns(user) : Promise.resolve([]),
+  ]);
+  const alerts = [
+    {
+      n: devices.filter((d) => d.active && d.health === "silent").length,
+      text: `อุปกรณ์เงียบเกิน ${SILENT_HOURS} ชั่วโมง`,
+      href: "/devices",
+      tone: "border-red-200 bg-red-50 text-red-800",
+    },
+    {
+      n: campaigns.filter((c) => c.status === "review").length,
+      text: "แคมเปญรออนุมัติ",
+      href: "/campaigns",
+      tone: "border-amber-200 bg-amber-50 text-amber-900",
+    },
+    {
+      n: approvals.filter((a) => a.status === "pending").length,
+      text: "โฆษณารอโครงการอนุมัติ",
+      href: "/approvals",
+      tone: "border-amber-200 bg-amber-50 text-amber-900",
+    },
+  ].filter((a) => a.n > 0);
+
   return (
     <div>
       <h1 className="text-2xl font-semibold">สวัสดี {user.displayName}</h1>
       <p className="mt-1 text-slate-600">ระบบบริหารโฆษณาและคอนเทนต์สำหรับโครงการเดินรถ</p>
+      {alerts.length > 0 && (
+        <div className="mt-6 flex flex-wrap gap-3">
+          {alerts.map((a) => (
+            <Link key={a.href + a.text} href={a.href} className={`rounded-lg border px-4 py-3 text-sm ${a.tone}`}>
+              <span className="text-lg font-semibold tabular-nums">{a.n}</span> {a.text}
+            </Link>
+          ))}
+        </div>
+      )}
       <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {navFor(user.role).map((s) => (
           <Link key={s.href} href={s.href} className="rounded-lg border border-slate-200 bg-white p-5 hover:border-slate-400">
