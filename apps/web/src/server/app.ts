@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import { getDb } from "@evt/ad-db";
 import { adminMediaRoutes } from "./routes/admin-media";
+import { adminProjectRoutes } from "./routes/admin-projects";
 import { adminUserRoutes } from "./routes/admin-users";
 import { authRoutes } from "./routes/auth";
 import { cronRoutes } from "./routes/cron";
@@ -28,6 +29,7 @@ export const app = new Hono()
   .route("/auth", authRoutes)
   .route("/device", deviceRoutes)
   .route("/admin/media", adminMediaRoutes)
+  .route("/admin/projects", adminProjectRoutes)
   .route("/admin/users", adminUserRoutes)
   .route("/cron", cronRoutes);
 
