@@ -5,10 +5,11 @@
 ## 1. สถานะ ณ 2026-11-17
 
 - มีโครงรีโปครบ: schema 20 ตาราง + migration `packages/db/drizzle/0000_init.sql`, API อุปกรณ์, API อัปโหลดสื่อ, cron, ตรรกะ manifest
-- ผ่าน `pnpm check-types`, `next build` และ `pnpm test` (30 ข้อ, หัวข้อ 6) · CI รันทุก push/PR
+- ผ่าน `pnpm check-types`, `next build` และ `pnpm test` (93 ข้อ, หัวข้อ 6) · CI รันทุก push/PR
 - Git: remote `origin` = https://github.com/ahanthrik/evt-ad-content (branch `main`)
-- มี login/logout + layout หลังบ้าน + เมนูตาม role + audit log (AD-007/008/009) — หน้าเมนูยังเป็นหน้าว่างที่บอกเลขงาน
-- **ยังไม่มี:** Supabase/Vercel/R2 จริง (AD-003 – AD-006 ต้องมีคนสร้างบัญชี) · ยังไม่เคยทดสอบกับ Supabase จริง (ทดสอบกับ PGlite เท่านั้น)
+- **หลังบ้านเฟส 1 ครบ (AD-101 – AD-115):** ผู้ใช้, โครงการ, คลังสื่อ, ผู้ลงโฆษณา, แคมเปญ (ข้อมูล/สื่อ/พื้นที่/workflow), กล่องอนุมัติของโครงการ, อุปกรณ์ + key, ดูตัวอย่าง manifest
+- R2 bucket `evt-ad-media` สร้างแล้ว (AD-004) แต่ยังไม่มี API token → ยังไม่เคยอัปโหลดเข้า R2 จริง
+- **ยังไม่มี:** Supabase/Vercel จริง (AD-003, AD-005, AD-006) · ทดสอบกับ PGlite และ `next dev` + PGlite เท่านั้น
 
 ## 2. เริ่มต้นบนเครื่อง
 
@@ -19,7 +20,7 @@ copy apps\web\.env.example apps\web\.env.local   # แก้ค่าให้�
 pnpm db:migrate                                   # ใช้ MIGRATION_DATABASE_URL (Session pooler 5432)
 pnpm dev                                          # http://localhost:3010 · API ที่ /api/health
 pnpm check-types
-pnpm test                                         # test ทั้งหมดด้วย PGlite (manifest, auth, device)
+pnpm test                                         # test ทั้งหมดด้วย PGlite (apps/web/tests/*.test.mts)
 ```
 
 ตั้งค่า Supabase ครั้งแรก: SQL Editor → `packages/db/scripts/supabase-setup.sql` (แก้รหัสผ่าน `evt_app` ก่อน) → `seed.sql` → `cron.sql` (D-7: Vercel Hobby ใช้ cron ได้วันละครั้ง จึงใช้ pg_cron)
@@ -40,7 +41,15 @@ pnpm --filter @evt/ad-db create-admin
 | สเปก manifest + play log (สัญญากับแอป Android) | `packages/shared/src/manifest.ts` |
 | **กฎว่าคอนเทนต์ไหนขึ้นที่ไหน** | `apps/web/src/server/manifest.ts` (`buildManifest`) |
 | API อุปกรณ์ (`/api/device/*`) | `apps/web/src/server/routes/device.ts` |
-| อัปโหลดสื่อ (`/api/admin/media/*`) + สเปกไฟล์ | `apps/web/src/server/routes/admin-media.ts` (`MEDIA_LIMITS`) |
+| คลังสื่อ (`/api/admin/media/*`) | `apps/web/src/server/routes/admin-media.ts` · หน้า `(admin)/media/` (sha256 + metadata ใน browser) |
+| สเปกไฟล์ (D-5) ใช้ร่วม browser/API | `packages/shared/src/media-spec.ts` (`MEDIA_LIMITS`, `mediaSpecProblems`) |
+| แคมเปญ: กติกาข้อมูล + ใครแก้อะไรได้ | `apps/web/src/server/campaigns.ts` (`KINDS_BY_ROLE`, `canManage`, `EDITABLE_STATUSES`) |
+| workflow สถานะแคมเปญ | `apps/web/src/server/workflow.ts` (ตาราง `TRANSITIONS`) |
+| route แคมเปญ / สื่อในแคมเปญ / พื้นที่ | `routes/admin-campaigns.ts`, `admin-creatives.ts`, `admin-targets.ts` · หน้า `(admin)/campaigns/` |
+| กล่องอนุมัติของโครงการ | `routes/admin-approvals.ts` · หน้า `(admin)/approvals/` |
+| ตั้งค่าโครงการ | `server/projects.ts`, `routes/admin-projects.ts` · หน้า `(admin)/projects/` |
+| ผู้ลงโฆษณา | `routes/admin-advertisers.ts` · หน้า `(admin)/advertisers/` |
+| อุปกรณ์ + key + ดูตัวอย่าง manifest | `routes/admin-devices.ts` · หน้า `(admin)/devices/` |
 | งานเบื้องหลัง (`/api/cron/*`) | `apps/web/src/server/jobs.ts` |
 | sync จาก Station API | `apps/web/src/server/station-api.ts` |
 | session หลังบ้าน (API) | `apps/web/src/server/auth.ts` (`requireAdmin`, `loadSessionUser`) |
@@ -50,7 +59,7 @@ pnpm --filter @evt/ad-db create-admin
 | กันหน้าที่ไม่มี cookie | `apps/web/src/proxy.ts` (Next 16 เรียก middleware ว่า proxy) |
 | เมนู + role ที่เห็น | `apps/web/src/app/(admin)/nav.ts` · ตรวจสิทธิ์หน้า `requireSection(href)` ใน `section.tsx` |
 | audit log | `apps/web/src/server/audit.ts` (`audit()`) |
-| R2 presigned URL | `apps/web/src/server/r2.ts` |
+| R2 presigned URL / HeadObject | `apps/web/src/server/r2.ts` (route เรียกผ่าน `storage` — test แทนที่ได้) |
 | ทุก route เข้า Hono ที่ | `apps/web/src/app/api/[[...route]]/route.ts` → `src/server/app.ts` |
 
 ## 4. API ที่มีแล้ว
@@ -69,8 +78,18 @@ pnpm --filter @evt/ad-db create-admin
 | GET | `/api/device/media/:id` | `x-device-key` | 302 ไป R2 presigned URL |
 | POST | `/api/device/play-logs` | `x-device-key` | log เป็นชุด (≤ 500) · ส่งซ้ำได้ |
 | PUT | `/api/device/fcm-token` | `x-device-key` | token สำหรับประกาศฉุกเฉิน |
-| POST | `/api/admin/media/upload-url` | session | สร้างแถว media + presigned PUT |
-| POST | `/api/admin/media/:id/complete` | session | ยืนยัน sha256 → สื่อพร้อมใช้ |
+| GET | `/api/admin/media` | session (ไม่รวม ad_approver) | รายการสื่อ (project_admin เห็นเฉพาะของตัวเอง) |
+| POST | `/api/admin/media/upload-url` | 〃 | ตรวจสเปก D-5 → สร้างแถว media + presigned PUT |
+| POST | `/api/admin/media/:id/complete` | 〃 | HeadObject ตรวจขนาดใน R2 → บันทึก sha256 → พร้อมใช้ |
+| GET / DELETE | `/api/admin/media/:id/preview`, `/api/admin/media/:id` | 〃 | ดูตัวอย่าง (302) / ลบแบบ soft (สื่อที่แคมเปญใช้อยู่ลบไม่ได้) |
+| GET / PUT | `/api/admin/projects`, `/:code/settings` | super_admin, project_admin | ตั้งค่าโครงการ (หมวดที่ห้าม, ต้องอนุมัติ, สัดส่วน PR) |
+| GET / POST / PATCH | `/api/admin/advertisers` | super_admin, sales | ชื่อองค์กรผู้ลงโฆษณา |
+| GET / POST / PUT / DELETE | `/api/admin/campaigns[/:id]` | session (ตาม `KINDS_BY_ROLE`) | แคมเปญ · แก้ได้เมื่อร่าง/ถูกปฏิเสธ · ลบได้เมื่อร่าง |
+| POST | `/api/admin/campaigns/:id/transition` | ตาม `workflow.ts` | `{action, note?}` submit/withdraw/approve/reject/pause/resume/end |
+| GET / POST / PATCH / DELETE | `/api/admin/campaigns/:id/creatives[/:cid]` | ผู้แก้แคมเปญได้ | สื่อต่อช่องทาง |
+| GET / POST / DELETE | `/api/admin/campaigns/:id/targets[/:tid]`, `target-options` | ผู้แก้แคมเปญได้ | พื้นที่แสดง |
+| GET / POST | `/api/admin/approvals`, `/:campaignId/:projectCode` | super_admin, project_admin | โครงการอนุมัติ/ปฏิเสธโฆษณา · `/media/:mediaId` ดูตัวอย่าง |
+| GET / POST / PATCH | `/api/admin/devices[/:id]`, `/:id/rotate-key`, `/:id/manifest`, `/stops` | super_admin, project_admin | อุปกรณ์ + key ครั้งเดียว + ดูตัวอย่าง manifest |
 | GET | `/api/cron/:job` | `Bearer CRON_SECRET` | `sync-refs`, `rollup-plays`, `purge` |
 
 ## 5. กติกาที่ต้องรู้
@@ -94,7 +113,7 @@ pnpm --filter @evt/ad-db create-admin
 | `server/manifest.ts` | เสียงตามสาย + target ระดับสาย ยังปล่อยผ่านทั้งโครงการ | AD-501 |
 | `routes/auth.ts` | การล็อก 15 นาทีต่ออีเมลอาจถูกใช้กันเจ้าของบัญชีไม่ให้ login ได้ | — |
 
-Test (`apps/web/tests/`, รันด้วย PGlite + migration จริง ไม่ต้องมี Postgres/R2): `manifest.test.mts` กฎ `buildManifest` 16 ข้อ · `auth.test.mts` login/audit/จำกัด login ผิด · `device.test.mts` API อุปกรณ์ · ตัวช่วยสร้าง DB อยู่ที่ `tests/helpers/db.mts` · CI (`.github/workflows/ci.yml`) รัน `check-types` + `test` ทุก push/PR
+Test (`apps/web/tests/`, รันด้วย PGlite + migration จริง ไม่ต้องมี Postgres/R2): หนึ่งไฟล์ต่อเรื่อง (manifest, auth, users, projects, advertisers, media, media-spec, campaigns, creatives, targets, workflow, approvals, devices, device) · หลายไฟล์ตรวจ "ผลต่อ manifest" ด้วย · R2 ใช้ stub ผ่าน `storage` · ตัวช่วยสร้าง DB อยู่ที่ `tests/helpers/db.mts` · CI (`.github/workflows/ci.yml`) รัน `check-types` + `test` ทุก push/PR
 
 ## 7. ข้อควรระวัง
 
@@ -123,3 +142,4 @@ Test (`apps/web/tests/`, รันด้วย PGlite + migration จริง �
 | 2026-11-17 | Claude (กับ Ahanthrik) | AD-113 โหลดสื่อได้เฉพาะใน manifest · AD-114 play log กรอง creative + ตอบ `rejected` · AD-115 `pnpm test` 30 ข้อ + CI | แจ้งทีมแอป Android: play-logs ตอบ `{accepted, rejected}` แล้ว (AD-206) · งานถัดไปที่ไม่ต้องรอ infra: AD-101 จัดการผู้ใช้ (+ role `ad_approver` ตาม D-8) |
 | 2026-11-17 | Claude (กับ Ahanthrik) | D-3: โครงการนำร่อง = จุฬาลงกรณ์มหาวิทยาลัย → AD-404 รอเริ่ม | ค้าง D-5 (ระดับเสียง/ขนาดไฟล์), D-6 |
 | 2026-11-17 | Claude (กับ Ahanthrik) | AD-004 สร้าง bucket R2 + CORS (ค้าง API token/billing alert) · AD-101 จัดการผู้ใช้ + role `ad_approver` + บังคับเปลี่ยนรหัสชั่วคราว (migration `0001`) · `pnpm test` 43 ข้อ + ทดสอบบน `next dev` | ต้องรัน `pnpm db:migrate` เมื่อมี Supabase (0000 + 0001) · งานถัดไปที่ไม่ต้องรอ infra: AD-105 ผู้ลงโฆษณา, AD-102 โครงการ |
+| 2026-11-17 | Claude (กับ Ahanthrik) | เฟส 1 ครบ: AD-102 โครงการ · AD-105 ผู้ลงโฆษณา · AD-103 คลังสื่อ · AD-104 สเปกไฟล์ · AD-106 แคมเปญ · AD-107 สื่อในแคมเปญ · AD-108 พื้นที่ · AD-109 workflow (migration `0002`) · AD-110 กล่องอนุมัติ · AD-111 อุปกรณ์ · AD-112 ดูตัวอย่าง manifest · `pnpm test` 93 ข้อ + เปิดทุกหน้าบน `next dev` แล้ว 200 | ขอยืนยันการตีความ D-5 (16:9, 1280×720–1920×1080) · ทดสอบอัปโหลด R2 จริงเมื่อมี token · ต่อ AD-403 |
