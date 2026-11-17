@@ -1,5 +1,16 @@
-import { SectionPlaceholder } from "../section";
+import { listDevices } from "@/server/routes/admin-devices";
+import { listProjects } from "@/server/projects";
+import { requireSection } from "../section";
+import { DevicesManager } from "./devices-manager";
 
-export default function Page() {
-  return <SectionPlaceholder href="/devices" />;
+export default async function DevicesPage() {
+  const { user, item } = await requireSection("/devices");
+  const [devices, projects] = await Promise.all([listDevices(user), listProjects(user)]);
+  return (
+    <div>
+      <h1 className="text-2xl font-semibold">{item.label}</h1>
+      <p className="mt-1 text-slate-600">{item.desc}</p>
+      <DevicesManager devices={devices} projects={projects.filter((p) => p.active).map((p) => ({ code: p.code, name: p.name }))} />
+    </div>
+  );
 }
