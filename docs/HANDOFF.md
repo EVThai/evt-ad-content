@@ -85,7 +85,6 @@ pnpm --filter @evt/ad-db create-admin
 
 | ที่ | เรื่อง | งาน |
 |---|---|---|
-| `routes/device.ts` | ตรวจว่าสื่อที่ขอโหลดอยู่ใน manifest ของอุปกรณ์ | AD-113 |
 | `routes/device.ts` | creative ที่ไม่มีอยู่ทำให้ทั้งชุด log fail (FK) | AD-114 |
 | `routes/admin-media.ts` | HeadObject ตรวจขนาดจริงใน R2 ก่อนเปิดใช้ | AD-103 |
 | `server/manifest.ts` | เสียงตามสาย + target ระดับสาย ยังปล่อยผ่านทั้งโครงการ | AD-501 |

@@ -26,16 +26,20 @@ export const deviceRoutes = new Hono<DeviceEnv>()
   })
 
   // ดาวน์โหลดสื่อ — redirect ไป R2 presigned URL (อุปกรณ์ต้องตรวจ sha256 หลังโหลดเสร็จ)
+  // โหลดได้เฉพาะสื่อที่อยู่ใน manifest ปัจจุบันของอุปกรณ์นี้ — กันอุปกรณ์โหลดสื่อของโครงการอื่น/แคมเปญที่ยังไม่อนุมัติ
+  // ไม่อยู่ = 404 เหมือนไม่มีสื่อนี้ (ไม่บอกว่ามีอยู่จริง)
   .get("/media/:id", async (c) => {
-    const id = c.req.param("id");
-    if (!/^[0-9a-f-]{36}$/i.test(id)) return c.json({ error: "not_found" }, 404);
-    const [m] = await getDb()
+    const id = c.req.param("id").toLowerCase();
+    if (!/^[0-9a-f-]{36}$/.test(id)) return c.json({ error: "not_found" }, 404);
+    const db = getDb();
+    const { manifest } = await buildManifest(db, c.get("device"));
+    if (!manifest.items.some((i) => i.media?.mediaId === id)) return c.json({ error: "not_found" }, 404);
+    const [m] = await db
       .select({ key: schema.mediaAssets.r2Key })
       .from(schema.mediaAssets)
       .where(and(eq(schema.mediaAssets.id, id), isNull(schema.mediaAssets.deletedAt)))
       .limit(1);
     if (!m) return c.json({ error: "not_found" }, 404);
-    // TODO: ตรวจว่าสื่อนี้อยู่ใน manifest ของอุปกรณ์นี้ (กันอุปกรณ์โหลดสื่อของโครงการอื่น)
     return c.redirect(await presignDownload(m.key), 302);
   })
 
