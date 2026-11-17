@@ -8,7 +8,7 @@ const ibmPlexThai = IBM_Plex_Sans_Thai({ subsets: ["thai", "latin"], weight: ["4
 
 export const metadata: Metadata = {
   title: "EVT Ad Content",
-  description: "ระบบบริหารโฆษณาและคอนเทนต์ — เสียงตามสายและจอป้ายอัจฉริยะ",
+  description: "ระบบบริหารโฆษณาและคอนเทนต์ — จอในรถและจอป้ายอัจฉริยะ",
   robots: { index: false, follow: false },
   icons: { icon: "/favicon.ico" },
 };

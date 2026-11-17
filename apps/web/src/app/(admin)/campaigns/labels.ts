@@ -27,14 +27,14 @@ export const STATUS_STYLES: Record<CampaignStatus, string> = {
 /** อาทิตย์ = bit0 … เสาร์ = bit6 */
 export const DAY_LABELS = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"];
 
-/** อุปกรณ์เสียงตามสาย = เครื่องในรถ เล่นได้ทั้งเสียงและจอในรถ */
+/** ชื่อที่แสดง: อุปกรณ์ในรถ (type announcer) เรียกว่า "จอในรถ" — เล่นได้ทั้งเสียงและภาพ (ผู้ใช้กำหนด 2026-11-17) */
 export const DEVICE_TYPE_LABELS: Record<DeviceType, string> = {
-  announcer: "เสียงตามสาย + จอในรถ",
+  announcer: "จอในรถ",
   smart_sign: "จอป้ายอัจฉริยะ",
 };
 
 export const CHANNEL_LABELS: Record<Channel, string> = {
-  announcer_audio: "เสียงตามสาย: เสียง",
-  announcer_screen: "เสียงตามสาย: จอในรถ",
+  announcer_audio: "จอในรถ (เสียง)",
+  announcer_screen: "จอในรถ (ภาพ/วิดีโอ)",
   smart_sign: "จอป้ายอัจฉริยะ",
 };

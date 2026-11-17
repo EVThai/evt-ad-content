@@ -23,7 +23,7 @@ const creativeSchema = z
   .transform((v) => ({ ...v, text: v.text || null }))
   .superRefine((v, ctx) => {
     if (!v.mediaId && !v.text) ctx.addIssue({ code: "custom", path: ["mediaId"], message: "ต้องมีสื่อหรือข้อความอย่างน้อยหนึ่งอย่าง" });
-    if (v.channel === "announcer_audio" && !v.mediaId) ctx.addIssue({ code: "custom", path: ["mediaId"], message: "เสียงตามสายต้องมีไฟล์เสียง" });
+    if (v.channel === "announcer_audio" && !v.mediaId) ctx.addIssue({ code: "custom", path: ["mediaId"], message: "จอในรถ (เสียง) ต้องมีไฟล์เสียง" });
   });
 
 export type CreativeItem = {

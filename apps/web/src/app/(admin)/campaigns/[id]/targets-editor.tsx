@@ -83,7 +83,7 @@ export function TargetsEditor({
     <section className="mt-6 rounded-2xl border border-gray-100 bg-white shadow-sm p-5">
       <h2 className="font-medium">พื้นที่แสดง</h2>
       <p className="mt-1 text-sm text-gray-500">
-        ทั้งโครงการ = ทุกอุปกรณ์ในโครงการ · สาย = จอป้ายที่สายนั้นผ่าน · ป้าย = จอที่ป้ายนั้น และเสียงตามสายเล่นเมื่อรถใกล้ป้าย
+        ทั้งโครงการ = ทุกอุปกรณ์ในโครงการ · สาย = จอป้ายที่สายนั้นผ่าน · ป้าย = จอที่ป้ายนั้น และจอในรถเล่นเมื่อรถใกล้ป้าย
       </p>
 
       {targets.length === 0 ? (
