@@ -121,3 +121,37 @@ test("เตือนในหน้าแคมเปญ: เงื่อนไ
   assert.deepEqual(stationAdIssues({ dailyStart: "07:00", daysOfWeek: 62, maxPlaysPerHour: 2 }, []).length, 3);
   assert.match(stationAdIssues(base, [{ projectCode: "KU", scope: "route" }]).join(), /KU/);
 });
+
+test("บันทึกเครื่องที่ขอโฆษณา (AD-127): รหัสเครื่อง + เวอร์ชัน + โครงการล่าสุด · ตั้งชื่อได้ · ผู้ดูแลโครงการเห็นเฉพาะโครงการตัวเอง", async () => {
+  const { apiKey } = await issueKey("แอปบันทึกเครื่อง");
+  const dev = "6f1c2b9e-3a4d-4e5f-8a7b-9c0d1e2f3a4b";
+  const ask = (code: string, headers: Record<string, string>) => app.request(`/api/station/projects/${code}/ads`, { headers: { "x-api-key": apiKey, ...headers } });
+  assert.equal((await ask("CU", { "x-device-id": dev.toUpperCase(), "x-app-version": "1.2" })).status, 200);
+  assert.equal((await ask("CU", { "x-device-id": "not-a-uuid" })).status, 200); // ไม่บันทึก แต่ยังได้โฆษณา
+  assert.equal((await ask("CU", {})).status, 200); // แอปเวอร์ชันเก่า
+  let rows = await db.select().from(s.appInstalls);
+  assert.deepEqual(rows.map((r: any) => [r.installId, r.projectCode, r.appVersion, r.lastAdCount]), [[dev, "CU", "1.2", 2]]);
+
+  // เปลี่ยนโครงการในแอป · ไม่ส่งเวอร์ชันก็คงค่าเดิม
+  await ask("KU", { "x-device-id": dev });
+  rows = await db.select().from(s.appInstalls);
+  assert.deepEqual(rows.map((r: any) => [r.projectCode, r.appVersion, r.lastAdCount]), [["KU", "1.2", 0]]);
+
+  const list = await (await app.request("/api/admin/app-installs", { headers: { cookie: adminCookie } })).json();
+  assert.equal(list.installs[0].projectName, "เกษตร");
+  assert.equal(list.installs[0].silent, false);
+  const patch = (cookie: string, label: string) =>
+    app.request(`/api/admin/app-installs/${rows[0].id}`, { method: "PATCH", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ label }) });
+  assert.equal((await patch(adminCookie, "  รถ 12 สาย 1 ")).status, 200);
+  assert.equal((await db.select().from(s.appInstalls))[0].label, "รถ 12 สาย 1");
+
+  // ผู้ดูแลโครงการ CU: เครื่องนี้อยู่ KU แล้ว → ไม่เห็น แก้ไม่ได้
+  const [pa] = await db.insert(s.users).values({ email: "pa@evthai.com", displayName: "PA", passwordHash: await bcrypt.hash(PASSWORD, 10), role: "project_admin" }).returning();
+  await db.insert(s.userProjects).values({ userId: pa.id, projectCode: "CU" });
+  const paCookie =
+    (await app.request("/api/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "pa@evthai.com", password: PASSWORD }) }))
+      .headers.get("set-cookie")
+      ?.split(";")[0] ?? "";
+  assert.deepEqual((await (await app.request("/api/admin/app-installs", { headers: { cookie: paCookie } })).json()).installs, []);
+  assert.equal((await patch(paCookie, "x")).status, 404);
+});

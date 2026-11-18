@@ -21,7 +21,7 @@ export const AUDIT_ACTIONS = [
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
-export const AUDIT_ENTITIES = ["user", "auth", "project", "advertiser", "campaign", "creative", "media", "device", "emergency", "app_api_key"] as const;
+export const AUDIT_ENTITIES = ["user", "auth", "project", "advertiser", "campaign", "creative", "media", "device", "emergency", "app_api_key", "app_install"] as const;
 export type AuditEntity = (typeof AUDIT_ENTITIES)[number];
 
 export type AuditEntry = {

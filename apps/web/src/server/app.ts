@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import { getDb } from "@evt/ad-db";
 import { adminAdvertiserRoutes } from "./routes/admin-advertisers";
+import { adminAppInstallRoutes } from "./routes/admin-app-installs";
 import { adminAppKeyRoutes } from "./routes/admin-app-keys";
 import { adminApprovalRoutes } from "./routes/admin-approvals";
 import { adminCampaignRoutes } from "./routes/admin-campaigns";
@@ -40,6 +41,7 @@ export const app = new Hono()
   .route("/device", deviceRoutes)
   .route("/station", stationRoutes)
   .route("/admin/advertisers", adminAdvertiserRoutes)
+  .route("/admin/app-installs", adminAppInstallRoutes)
   .route("/admin/app-keys", adminAppKeyRoutes)
   .route("/admin/approvals", adminApprovalRoutes)
   .route("/admin/campaigns", adminCampaignRoutes)
