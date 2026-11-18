@@ -1,6 +1,6 @@
 // ประกาศฉุกเฉิน (AD-207) — super_admin ทุกโครงการ · project_admin เฉพาะโครงการที่ดูแล
 // ส่งแล้ว: (1) ขึ้นใน manifest ของทุกอุปกรณ์ในโครงการทันที (2) FCM ปลุกอุปกรณ์ที่มี token ให้ sync เดี๋ยวนี้
-import { and, desc, eq, gt, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { getDb, schema } from "@evt/ad-db";
@@ -20,6 +20,9 @@ const sendSchema = z.object({
     .number()
     .int()
     .refine((v) => (EMERGENCY_DURATIONS as readonly number[]).includes(v), { message: "ระยะเวลาประกาศไม่ถูกต้อง" }),
+  /** ว่างทั้งคู่ = ทุกอุปกรณ์ในโครงการ (AD-136) */
+  routeIds: z.array(z.number().int().positive()).max(100).default([]),
+  appInstallIds: z.array(z.uuid()).max(500).default([]),
 });
 
 export type EmergencyItem = {
@@ -31,6 +34,8 @@ export type EmergencyItem = {
   expiresAt: string;
   active: boolean;
   cancelled: boolean;
+  /** ขึ้นที่ไหน: "ทั้งโครงการ" หรือรายชื่อเส้นทาง/เครื่อง */
+  target: string;
 };
 
 export async function listEmergencies(u: SessionUser): Promise<EmergencyItem[]> {
@@ -43,6 +48,21 @@ export async function listEmergencies(u: SessionUser): Promise<EmergencyItem[]> 
     .where(u.projectCodes === null ? undefined : inArray(s.emergencyBroadcasts.projectCode, u.projectCodes))
     .orderBy(desc(s.emergencyBroadcasts.createdAt))
     .limit(50);
+  const routeIds = [...new Set(rows.flatMap(({ e }) => e.routeIds ?? []))];
+  const installIds = [...new Set(rows.flatMap(({ e }) => e.appInstallIds ?? []))];
+  const [routeNames, installNames] = await Promise.all([
+    routeIds.length ? getDb().select({ id: s.routeRefs.routeId, name: s.routeRefs.name }).from(s.routeRefs).where(inArray(s.routeRefs.routeId, routeIds)) : [],
+    installIds.length ? getDb().select({ id: s.appInstalls.id, label: s.appInstalls.label, model: s.appInstalls.model }).from(s.appInstalls).where(inArray(s.appInstalls.id, installIds)) : [],
+  ]);
+  const routeName = new Map(routeNames.map((r) => [r.id, r.name]));
+  const installName = new Map(installNames.map((i) => [i.id, i.label ?? i.model ?? i.id.slice(0, 8)]));
+  const targetOf = (e: (typeof rows)[number]["e"]) => {
+    const parts = [
+      ...(e.routeIds ?? []).map((id) => routeName.get(id) ?? `เส้นทาง ${id}`),
+      ...(e.appInstallIds ?? []).map((id) => `เครื่อง ${installName.get(id) ?? id.slice(0, 8)}`),
+    ];
+    return parts.length ? parts.join(", ") : "ทั้งโครงการ";
+  };
   return rows.map(({ e, projectName }) => ({
     id: e.id,
     projectCode: e.projectCode,
@@ -52,6 +72,7 @@ export async function listEmergencies(u: SessionUser): Promise<EmergencyItem[]> 
     expiresAt: e.expiresAt.toISOString(),
     active: !e.cancelledAt && e.expiresAt > now,
     cancelled: !!e.cancelledAt,
+    target: targetOf(e),
   }));
 }
 
@@ -81,12 +102,42 @@ export const adminEmergencyRoutes = new Hono<AdminEnv>()
     const db = getDb();
     const [p] = await db.select().from(s.projectRefs).where(eq(s.projectRefs.projectCode, v.projectCode)).limit(1);
     if (!p) return c.json({ error: "invalid_project", message: "ไม่พบโครงการ" }, 400);
+    // เส้นทาง/เครื่องที่เลือกต้องอยู่ในโครงการนี้
+    const routeIds = [...new Set(v.routeIds)];
+    const installIds = [...new Set(v.appInstallIds.map((x) => x.toLowerCase()))];
+    if (routeIds.length) {
+      const ok = await db.select({ id: s.routeRefs.routeId }).from(s.routeRefs).where(and(eq(s.routeRefs.projectCode, v.projectCode), inArray(s.routeRefs.routeId, routeIds)));
+      if (ok.length !== routeIds.length) return c.json({ error: "invalid_body", message: "มีเส้นทางที่ไม่อยู่ในโครงการนี้" }, 400);
+    }
+    if (installIds.length) {
+      const ok = await db
+        .select({ id: s.appInstalls.id })
+        .from(s.appInstalls)
+        .where(and(inArray(s.appInstalls.id, installIds), or(eq(s.appInstalls.projectCode, v.projectCode), eq(s.appInstalls.assignedProjectCode, v.projectCode))));
+      if (ok.length !== installIds.length) return c.json({ error: "invalid_body", message: "มีเครื่องที่ไม่อยู่ในโครงการนี้" }, 400);
+    }
+    const targeted = routeIds.length > 0 || installIds.length > 0;
     const [row] = await db
       .insert(s.emergencyBroadcasts)
-      .values({ projectCode: v.projectCode, message: v.message, expiresAt: new Date(Date.now() + v.durationMin * 60e3), createdBy: me.id })
+      .values({
+        projectCode: v.projectCode,
+        message: v.message,
+        routeIds: routeIds.length ? routeIds : null,
+        appInstallIds: installIds.length ? installIds : null,
+        expiresAt: new Date(Date.now() + v.durationMin * 60e3),
+        createdBy: me.id,
+      })
       .returning({ id: s.emergencyBroadcasts.id });
     // บันทึกก่อนส่ง push — ถ้า push ล่ม ประกาศยังอยู่ใน manifest
-    await audit({ userId: me.id, action: "create", entity: "emergency", entityId: row.id, detail: `${v.projectCode} · ${v.durationMin} นาที · ${v.message}` });
+    await audit({
+      userId: me.id,
+      action: "create",
+      entity: "emergency",
+      entityId: row.id,
+      detail: `${v.projectCode} · ${v.durationMin} นาที · ${targeted ? `เส้นทาง [${routeIds.join(",")}] เครื่อง ${installIds.length}` : "ทั้งโครงการ"} · ${v.message}`,
+    });
+    // ประกาศที่เลือกเส้นทาง/เครื่อง ไปเฉพาะแอปในรถ (ถามทุก ~1 นาที) — ไม่ต้องปลุกจอป้าย
+    if (targeted) return c.json({ id: row.id, push: null, targeted: true }, 201);
     const wake = await wakeProject(v.projectCode, { type: "sync", reason: "emergency", id: row.id }).catch((e: unknown) => {
       console.error(e);
       return null;

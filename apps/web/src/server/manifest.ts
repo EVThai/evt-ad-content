@@ -13,15 +13,26 @@ const s = schema;
 /** ประกาศฉุกเฉินซ้ำทุกกี่นาทีจนหมดอายุ */
 export const EMERGENCY_REPEAT_MIN = 5;
 
-/** ประกาศฉุกเฉินของโครงการที่ยังไม่หมดเวลาและไม่ถูกยกเลิก — ใช้ทั้ง manifest และสถานะเครื่องของแอป StationAnnouncer */
-export async function activeEmergencies(db: Db, project: string, now = new Date()) {
+/**
+ * ประกาศฉุกเฉินของโครงการที่ยังไม่หมดเวลาและไม่ถูกยกเลิก — ใช้ทั้ง manifest และสถานะเครื่องของแอป StationAnnouncer
+ * ประกาศที่เลือกเส้นทาง/เครื่องไว้ (AD-136) ขึ้นเฉพาะเครื่องแอปที่ตรง (target) · ไม่ส่ง target (manifest) = เฉพาะประกาศทั้งโครงการ
+ */
+export async function activeEmergencies(db: Db, project: string, now = new Date(), target?: { routeId: number | null; installId: string }) {
   return (
     await db
       .select()
       .from(s.emergencyBroadcasts)
       .where(and(eq(s.emergencyBroadcasts.projectCode, project), isNull(s.emergencyBroadcasts.cancelledAt), gt(s.emergencyBroadcasts.expiresAt, now)))
       .orderBy(s.emergencyBroadcasts.createdAt)
-  ).map((e) => ({
+  )
+    .filter((e) => {
+      const routes = e.routeIds ?? [];
+      const installs = e.appInstallIds ?? [];
+      if (!routes.length && !installs.length) return true;
+      if (!target) return false;
+      return (target.routeId !== null && routes.includes(target.routeId)) || installs.includes(target.installId);
+    })
+    .map((e) => ({
     id: e.id,
     message: e.message,
     lang: "th" as const,

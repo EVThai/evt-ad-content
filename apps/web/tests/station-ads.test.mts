@@ -296,3 +296,35 @@ test("ลงทะเบียนเครื่องผ่าน API (AD-134):
   [row] = await db.select().from(s.appInstalls).where(eq(s.appInstalls.id, device_id));
   assert.equal(row.assignedProjectCode, "KU"); // การกำหนดจากเว็บยังอยู่
 });
+
+test("ประกาศฉุกเฉินเลือกเส้นทาง/เครื่องได้ (AD-136): ขึ้นเฉพาะเครื่องที่ตรง · ทั้งโครงการขึ้นทุกเครื่อง · จอป้ายได้เฉพาะทั้งโครงการ", async () => {
+  const { apiKey } = await issueKey("แอปประกาศเฉพาะ");
+  const { activeEmergencies } = await import("../src/server/manifest");
+  await db.update(s.emergencyBroadcasts).set({ cancelledAt: new Date() });
+  await db.insert(s.routeRefs).values([{ routeId: 31, projectCode: "CU", name: "สาย 31" }, { routeId: 32, projectCode: "CU", name: "สาย 32" }]);
+  const reg = async (id: string) =>
+    (await (await app.request("/api/station/devices/register", { method: "POST", headers: { "x-api-key": apiKey, "content-type": "application/json" }, body: JSON.stringify({ install_id: id }) })).json()) as { device_id: string; device_key: string };
+  const a = await reg("11111111-2222-4333-8444-555555555555");
+  const b = await reg("11111111-2222-4333-8444-666666666666");
+  const seen = async (d: { device_key: string }, route: string) =>
+    ((await (await app.request("/api/station/device/state", { headers: { "x-api-key": apiKey, "x-device-key": d.device_key, "x-project-code": "CU", "x-route-id": route } })).json()) as { emergencies: { message: string }[] }).emergencies.map((e) => e.message).sort();
+  await seen(a, "31"); // ให้เครื่องรายงานโครงการ CU ก่อน (เลือกเครื่องได้เฉพาะเครื่องในโครงการ)
+  await seen(b, "32");
+  const send = (body: object) =>
+    app.request("/api/admin/emergency", { method: "POST", headers: { cookie: adminCookie, "content-type": "application/json" }, body: JSON.stringify({ projectCode: "CU", durationMin: 15, ...body }) });
+
+  assert.equal((await send({ message: "เส้นทางผิดโครงการ", routeIds: [8] })).status, 400);
+  const r = await send({ message: "เฉพาะสาย 31", routeIds: [31] });
+  assert.equal(r.status, 201);
+  assert.equal((await r.json()).targeted, true);
+  assert.equal((await send({ message: "เฉพาะเครื่อง B", appInstallIds: [b.device_id] })).status, 201);
+  assert.equal((await send({ message: "ทั้งโครงการ" })).status, 201);
+
+  assert.deepEqual(await seen(a, "31"), ["ทั้งโครงการ", "เฉพาะสาย 31"]);
+  assert.deepEqual(await seen(b, "32"), ["ทั้งโครงการ", "เฉพาะเครื่อง B"]);
+  assert.deepEqual(await seen(b, "31"), ["ทั้งโครงการ", "เฉพาะสาย 31", "เฉพาะเครื่อง B"]); // เปลี่ยนไปสาย 31 ก็ได้ของสาย 31
+  assert.deepEqual((await activeEmergencies(db, "CU")).map((e) => e.message), ["ทั้งโครงการ"]); // จอป้าย (manifest)
+
+  const list = (await (await app.request("/api/admin/emergency", { headers: { cookie: adminCookie } })).json()).emergencies;
+  assert.deepEqual(list.slice(0, 3).map((e: any) => e.target), ["ทั้งโครงการ", `เครื่อง ${b.device_id.slice(0, 8)}`, "สาย 31"]);
+});

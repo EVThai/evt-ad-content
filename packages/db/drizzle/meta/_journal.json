@@ -92,6 +92,13 @@
       "when": 1794996767801,
       "tag": "0012_device_registration",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1794997595577,
+      "tag": "0013_emergency_targets",
+      "breakpoints": true
     }
   ]
 }

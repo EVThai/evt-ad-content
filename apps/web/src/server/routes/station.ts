@@ -146,7 +146,7 @@ export const stationRoutes = new Hono()
       assigned_route_id: d.assignedRouteId,
       ads_refresh_at: d.adsRefreshAt?.toISOString() ?? null,
       emergencies: knownProject
-        ? (await activeEmergencies(db, knownProject)).map((e) => ({
+        ? (await activeEmergencies(db, knownProject, new Date(), { routeId: currentRouteId, installId: d.id })).map((e) => ({
             id: e.id,
             message: e.message,
             created_at: e.createdAt,

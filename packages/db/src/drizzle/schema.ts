@@ -427,6 +427,12 @@ export const emergencyBroadcasts = pgTable(
       .notNull()
       .references(() => projectRefs.projectCode),
     message: text("message").notNull(),
+    /**
+     * ขึ้นที่ไหน (AD-136) — ว่างทั้งคู่ = ทุกอุปกรณ์ในโครงการ · route_ids = เฉพาะรถแอป StationAnnouncer ที่เปิดเส้นทางเหล่านี้อยู่
+     * app_install_ids = เฉพาะเครื่องแอปเหล่านี้ · ตั้งไว้อย่างใดอย่างหนึ่ง = จอป้าย (manifest) ไม่ได้ประกาศนี้
+     */
+    routeIds: integer("route_ids").array(),
+    appInstallIds: uuid("app_install_ids").array(),
     expiresAt: ts("expires_at").notNull(),
     cancelledAt: ts("cancelled_at"),
     createdBy: uuid("created_by").references(() => users.id),
