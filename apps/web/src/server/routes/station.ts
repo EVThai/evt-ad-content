@@ -1,12 +1,13 @@
 // API โฆษณาสำหรับแอป StationAnnouncer (AD-125) — สเปก: StationAnnouncer/docs/ads-api-spec.md
 // ยืนยันตัวตนด้วย x-api-key = key แอป (AD-126) ใช้ได้ทุกโครงการ ฝังในแอปตอน build · ออก/ยกเลิกที่หน้าอุปกรณ์ (DB เก็บ sha256)
 // ห้ามตอบ 200 + ads: [] ตอนระบบมีปัญหา — แอปจะลบโฆษณาทั้งหมดในเครื่อง (error ทั่วไปตอบ 500 จาก app.onError)
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { createMiddleware } from "hono/factory";
 import { getDb, schema } from "@evt/ad-db";
 import { sha256Hex } from "../crypto";
 import { buildStationAds } from "../manifest";
+import { latestAppRelease } from "./admin-app-releases";
 import { storage } from "../r2";
 
 const unauthorized = { error: "unauthorized", message: "ไม่มีหรือผิด x-api-key" } as const;
@@ -78,6 +79,36 @@ export const stationRoutes = new Hono()
         end_date: a.endDate,
       })),
     });
+  })
+
+  // อัปเดตแอป (AD-131) — เวอร์ชันล่าสุดที่ให้ติดตั้ง · latest null = ยังไม่มี · แอปติดตั้งเมื่อ version_code สูงกว่าของตัวเอง
+  .get("/app/latest", async (c) => {
+    const r = await latestAppRelease();
+    c.header("Cache-Control", "private, no-cache");
+    if (!r) return c.json({ latest: null });
+    return c.json({
+      latest: {
+        version_code: r.versionCode,
+        version_name: r.versionName,
+        notes: r.notes,
+        bytes: r.bytes,
+        sha256: r.sha256,
+        // โฮสต์เดียวกับ API (แอปส่ง key) → redirect ไป R2
+        url: `${new URL(c.req.url).origin}/api/station/app/releases/${r.id}/apk`,
+      },
+    });
+  })
+
+  .get("/app/releases/:id/apk", async (c) => {
+    const id = c.req.param("id");
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return c.json({ error: "not_found" }, 404);
+    const [r] = await getDb()
+      .select({ key: schema.appReleases.r2Key })
+      .from(schema.appReleases)
+      .where(and(eq(schema.appReleases.id, id), isNull(schema.appReleases.revokedAt), isNotNull(schema.appReleases.sha256)))
+      .limit(1);
+    if (!r) return c.json({ error: "not_found" }, 404);
+    return c.redirect(await storage.presignDownload(r.key), 302);
   })
 
   // ไฟล์สื่อ — โฮสต์เดียวกับ API แอปจึงส่ง x-api-key มาด้วย · redirect ไป R2 presigned URL (URL ที่แอปจำคือ URL นี้ ไม่ใช่ของ R2)

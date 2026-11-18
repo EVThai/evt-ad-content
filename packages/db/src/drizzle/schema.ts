@@ -340,6 +340,25 @@ export const appApiKeys = pgTable("app_api_keys", {
 });
 
 /**
+ * เวอร์ชันของแอป StationAnnouncer ที่ให้เครื่องอัปเดตตัวเอง (AD-131) — APK อยู่ใน R2 (private)
+ * เครื่องได้ "เวอร์ชันล่าสุด" = version_code สูงสุดที่อัปโหลดเสร็จและยังไม่ยกเลิก · ติดตั้งได้เมื่อสูงกว่าที่เครื่องมี (Android ลดเวอร์ชันไม่ได้)
+ */
+export const appReleases = pgTable("app_releases", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  versionCode: integer("version_code").notNull().unique(),
+  versionName: text("version_name").notNull(),
+  notes: text("notes"),
+  r2Key: text("r2_key").notNull().unique(),
+  bytes: bigint("bytes", { mode: "number" }).notNull(),
+  /** null = ยังอัปโหลดไม่เสร็จ */
+  sha256: text("sha256"),
+  uploadedBy: uuid("uploaded_by").references(() => users.id),
+  createdAt: createdAt(),
+  /** ยกเลิกแล้ว = เครื่องไม่ได้เวอร์ชันนี้อีก (เครื่องที่ติดตั้งไปแล้วไม่ถูกถอย) */
+  revokedAt: ts("revoked_at"),
+});
+
+/**
  * เครื่องที่ติดตั้งแอป StationAnnouncer และมาขอโฆษณา (AD-127) — บันทึกทุกครั้งที่ขอ
  * install_id = UUID ที่แอปสุ่มตอนติดตั้ง (ไม่ใช่รหัสฮาร์ดแวร์ · ลงแอปใหม่ = รหัสใหม่) · ไม่มีพิกัด/ข้อมูลคนขับ (PDPA)
  */
