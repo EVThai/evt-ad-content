@@ -49,7 +49,7 @@ test("ขอ URL: ชนิดไม่รองรับ / ใหญ่เก�
   const { advertiserId: _a, ...noAdv } = video;
   assert.equal((await api("/api/admin/media/upload-url", "POST", sales, noAdv)).status, 400);
   assert.equal((await api("/api/admin/media/upload-url", "POST", sales, { ...video, bytes: 300 * 1024 * 1024 })).body.error, "file_too_large");
-  const spec = await api("/api/admin/media/upload-url", "POST", sales, { ...video, durationMs: 45_000, width: 1080, height: 1920 });
+  const spec = await api("/api/admin/media/upload-url", "POST", sales, { ...video, durationMs: 45_000, width: 1600, height: 1200 });
   assert.equal(spec.body.error, "spec_mismatch");
   assert.equal(spec.body.problems.length, 2);
   const r = await api("/api/admin/media/upload-url", "POST", sales, video);

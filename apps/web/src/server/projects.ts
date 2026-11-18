@@ -23,6 +23,8 @@ export type ProjectSummary = {
   syncedAt: string;
   /** username (EVT Staff Portal) ของผู้ดูแลโครงการนี้ — มีผลเมื่อบัญชีนั้นได้บทบาทผู้ดูแลโครงการจาก evt-office */
   admins: string[];
+  /** ออก key แอป StationAnnouncer (โฆษณา) ล่าสุดเมื่อ (ISO) · null = ยังไม่เคยออก */
+  stationKeyIssuedAt: string | null;
 };
 
 /** โครงการที่ผู้ใช้เห็น — project_admin เห็นเฉพาะที่ดูแล */
@@ -73,6 +75,7 @@ export async function listProjects(user: SessionUser, db: Db = getDb()): Promise
       .filter((a) => a.code === ref.projectCode && a.username)
       .map((a) => a.username!)
       .sort(),
+    stationKeyIssuedAt: settings?.stationKeyIssuedAt?.toISOString() ?? null,
   }));
 }
 

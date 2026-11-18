@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { ProjectSummary } from "@/server/projects";
 import { ProjectAdmins } from "./project-admins";
+import { StationKey } from "./station-key";
 
 type Category = { code: string; name: string };
 type Draft = { requireAdApproval: boolean; prSharePercent: number; blockedCategories: string[] };
@@ -14,7 +15,7 @@ export function ProjectsManager({ projects, categories, canManageAdmins }: { pro
   if (projects.length === 0)
     return (
       <p className="mt-6 rounded-xl border border-dashed border-gray-300 bg-white p-4 text-sm text-gray-500">
-        ยังไม่มีโครงการ — กด ยังไม่มีโครงการ — รอ sync จาก evt-fleet-mangement (AD-006) หรือบัญชีนี้ยังไม่ได้ผูกกับโครงการquot;ดึงข้อมูลโครงการยังไม่มีโครงการ — รอ sync จาก evt-fleet-mangement (AD-006) หรือบัญชีนี้ยังไม่ได้ผูกกับโครงการquot; ด้านบน (ผู้ดูแลระบบ) หรือบัญชีนี้ยังไม่ได้ผูกกับโครงการ
+        ยังไม่มีโครงการ — กด &quot;ดึงข้อมูลโครงการ&quot; ด้านบน (ผู้ดูแลระบบ) หรือบัญชีนี้ยังไม่ได้ผูกกับโครงการ
       </p>
     );
   const catName = new Map(categories.map((c) => [c.code, c.name]));
@@ -170,6 +171,7 @@ function ProjectCard({
         </dl>
       )}
       <ProjectAdmins code={p.code} admins={p.admins} canManage={canManageAdmins} />
+      <StationKey code={p.code} issuedAt={p.stationKeyIssuedAt} />
     </section>
   );
 }

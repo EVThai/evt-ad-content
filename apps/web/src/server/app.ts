@@ -16,6 +16,7 @@ import { authRoutes } from "./routes/auth";
 import { devStorageRoutes } from "./dev-storage";
 import { cronRoutes } from "./routes/cron";
 import { deviceRoutes } from "./routes/device";
+import { stationRoutes } from "./routes/station";
 
 export const app = new Hono()
   .basePath("/api")
@@ -36,6 +37,7 @@ export const app = new Hono()
   })
   .route("/auth", authRoutes)
   .route("/device", deviceRoutes)
+  .route("/station", stationRoutes)
   .route("/admin/advertisers", adminAdvertiserRoutes)
   .route("/admin/approvals", adminApprovalRoutes)
   .route("/admin/campaigns", adminCampaignRoutes)

@@ -6,6 +6,7 @@ import { listCreatives } from "@/server/routes/admin-creatives";
 import { listMedia } from "@/server/routes/admin-media";
 import { listTargets, targetableProjects } from "@/server/routes/admin-targets";
 import { listCampaignApprovals } from "@/server/approvals";
+import { stationAdIssues } from "@/server/manifest";
 import { ACTION_LABELS, availableActions } from "@/server/workflow";
 import { requireSection } from "../../section";
 import { CampaignForm } from "../campaign-form";
@@ -20,6 +21,9 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
   if (!c) notFound();
   const options = await campaignFormOptions(user);
   const editable = canManage(user, c) && EDITABLE_STATUSES.includes(c.status);
+  const [targets, creatives] = await Promise.all([listTargets(c.id), listCreatives(c.id)]);
+  // แอปจอในรถรู้แค่โครงการ + ช่วงวันที่ — แคมเปญที่ตั้งมากกว่านั้นจะไม่ถูกส่งไปจอในรถ (AD-125)
+  const stationIssues = creatives.some((cr) => cr.channel === "announcer_screen") ? stationAdIssues(c, targets) : [];
   return (
     <div>
       <Link href="/campaigns" className="text-sm text-brand hover:underline">
@@ -41,16 +45,23 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
         reviewNote={c.reviewNote}
         projectApprovals={await listCampaignApprovals(c.id)}
       />
+      {stationIssues.length > 0 && (
+        <div role="status" className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm">
+          <p className="font-medium">แคมเปญนี้จะไม่ขึ้นจอในรถ</p>
+          <p className="mt-1 text-gray-700">แอปจอในรถรองรับแค่ช่วงวันที่และทั้งโครงการ — แคมเปญนี้{stationIssues.join(" · ")}</p>
+          <p className="mt-1 text-gray-600">ถ้าต้องการให้ขึ้นจอในรถ ให้เอาเงื่อนไขเหล่านี้ออก (จอป้ายยังทำตามเงื่อนไขได้ตามปกติ)</p>
+        </div>
+      )}
       <CampaignForm id={c.id} status={c.status} options={options} initial={rowToInput(c)} readOnly={!editable} />
       <TargetsEditor
         campaignId={c.id}
-        targets={await listTargets(c.id)}
+        targets={targets}
         projects={editable ? await targetableProjects(user, c) : []}
         readOnly={!editable}
       />
       <CreativesEditor
         campaignId={c.id}
-        creatives={await listCreatives(c.id)}
+        creatives={creatives}
         media={editable && c.advertiserId ? (await listMedia(user, c.advertiserId)).filter((m) => m.ready).map((m) => ({ id: m.id, kind: m.kind as MediaKind, originalName: m.originalName })) : []}
         readOnly={!editable}
       />

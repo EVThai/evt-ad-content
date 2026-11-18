@@ -6,6 +6,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { getDb, schema } from "@evt/ad-db";
 import { audit } from "../audit";
+import { randomToken, sha256Hex } from "../crypto";
 import { canAccessProject, requireAdmin, type AdminEnv } from "../auth";
 import { syncRefs } from "../jobs";
 import { lastProjectSync, listCategories, listProjects } from "../projects";
@@ -83,6 +84,23 @@ export const adminProjectRoutes = new Hono<AdminEnv>()
     // มีผลทันที — session อ่านโครงการของผู้ใช้จาก DB ทุกคำขอ
     await audit({ userId: c.get("user").id, action: "update", entity: "project", entityId: code, detail: `ลบผู้ดูแลโครงการ ${username}` });
     return c.json({ ok: true });
+  })
+
+  // key สำหรับแอป StationAnnouncer ดึงโฆษณาของโครงการ (AD-125) — ออกใหม่ = key เดิมใช้ไม่ได้ทันที · แสดงครั้งเดียว (DB เก็บ sha256)
+  .post("/:code/station-key", async (c) => {
+    const code = c.req.param("code");
+    const me = c.get("user");
+    if (!canAccessProject(me, code)) return c.json({ error: "not_found" }, 404);
+    const db = getDb();
+    const [ref] = await db.select().from(s.projectRefs).where(eq(s.projectRefs.projectCode, code)).limit(1);
+    if (!ref) return c.json({ error: "not_found" }, 404);
+    const key = randomToken(32);
+    const set = { stationKeyHash: sha256Hex(key), stationKeyIssuedAt: new Date() };
+    await db.transaction(async (tx) => {
+      await tx.insert(s.projectSettings).values({ projectCode: code, ...set }).onConflictDoUpdate({ target: s.projectSettings.projectCode, set });
+      await audit({ userId: me.id, action: "update", entity: "project", entityId: code, detail: "ออก key แอป StationAnnouncer (โฆษณา) ใหม่" }, tx);
+    });
+    return c.json({ apiKey: key }, 201);
   })
 
   .put("/:code/settings", async (c) => {

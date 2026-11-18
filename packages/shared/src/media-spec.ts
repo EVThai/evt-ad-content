@@ -1,5 +1,5 @@
 // สเปกไฟล์สื่อ (D-5) — ใช้ตรวจทั้งใน browser ก่อนอัปโหลด และที่ API ตอนขอ URL
-// ตัดสินแล้ว: ยาวไม่เกิน 30 s · จอ 1920×1080 แนวนอน · ยังรอ: ขนาดไฟล์สูงสุด (ใช้ค่าด้านล่างไปก่อน), ระดับเสียง (AD-502)
+// ตัดสินแล้ว: ยาวไม่เกิน 30 s · 16:9 แนวนอน (จอป้าย) หรือแนวตั้ง 9:16 (ช่องโฆษณาในแอปจอในรถ, AD-125) ไม่เกิน 1920 px ด้านยาว · ยังรอ: ขนาดไฟล์สูงสุด (ใช้ค่าด้านล่างไปก่อน), ระดับเสียง (AD-502)
 import type { MediaKind } from "./enums";
 
 /** ชนิดที่อัปโหลดได้ — ไม่มีไฟล์เสียงล้วน (AD-122: จอในรถใช้ภาพ/วิดีโอ, เสียงมากับวิดีโอ) */
@@ -15,9 +15,9 @@ export const MEDIA_SPEC = {
   /** เวลาแสดงภาพ (AD-123): ต่ำสุด / ค่าเริ่มต้น (ms) */
   minImageDisplayMs: 1_000,
   defaultImageDisplayMs: 10_000,
-  /** จอเป้าหมาย — แนวนอน 16:9 */
+  /** จอเป้าหมาย — 16:9 แนวนอน · แนวตั้งใช้ค่าเดียวกันสลับด้าน (1080×1920) */
   screen: { width: 1920, height: 1080 },
-  /** ความละเอียดต่ำสุดที่ยอมรับ (ขยายขึ้นจอแล้วยังดูได้) */
+  /** ด้านยาวต่ำสุดที่ยอมรับ (ขยายขึ้นจอแล้วยังดูได้) */
   minWidth: 1280,
   /** ยอมให้สัดส่วนคลาดจาก 16:9 ได้เท่านี้ (เช่น 1920×1088 จาก encoder) */
   aspectTolerance: 0.01,
@@ -39,11 +39,14 @@ export function mediaSpecProblems(kind: MediaKind, m: MediaMeta): string[] {
   if (kind === "video" || kind === "image") {
     if (m.width == null || m.height == null) out.push("อ่านความละเอียดไม่ได้ — ตรวจว่าไฟล์เปิดได้ (วิดีโอควรเป็น H.264)");
     else {
+      // เทียบด้านยาว/ด้านสั้น — ใช้ได้ทั้งแนวนอน 16:9 และแนวตั้ง 9:16
       const want = screen.width / screen.height;
-      if (m.width <= m.height || Math.abs(m.width / m.height - want) / want > aspectTolerance)
-        out.push(`ต้องเป็นแนวนอน 16:9 (ไฟล์นี้ ${m.width}×${m.height})`);
-      else if (m.width > screen.width) out.push(`ความละเอียดเกิน ${screen.width}×${screen.height} (ไฟล์นี้ ${m.width}×${m.height})`);
-      else if (m.width < minWidth) out.push(`ความละเอียดต่ำเกินไป — อย่างน้อย ${minWidth}×${Math.round(minWidth / want)} (ไฟล์นี้ ${m.width}×${m.height})`);
+      const long = Math.max(m.width, m.height);
+      const short = Math.min(m.width, m.height);
+      const size = `(ไฟล์นี้ ${m.width}×${m.height})`;
+      if (Math.abs(long / short - want) / want > aspectTolerance) out.push(`ต้องเป็นแนวนอน 16:9 หรือแนวตั้ง 9:16 ${size}`);
+      else if (long > screen.width) out.push(`ความละเอียดเกิน ${screen.width}×${screen.height} หรือ ${screen.height}×${screen.width} ${size}`);
+      else if (long < minWidth) out.push(`ความละเอียดต่ำเกินไป — ด้านยาวอย่างน้อย ${minWidth} px ${size}`);
     }
   }
   return out;

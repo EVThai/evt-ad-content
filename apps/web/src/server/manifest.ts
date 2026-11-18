@@ -5,6 +5,7 @@ import type { Db } from "@evt/ad-db";
 import { schema } from "@evt/ad-db";
 import { DEVICE_CHANNELS, PLAY_PRIORITY, type DeviceManifest, type ManifestItem } from "@evt/ad-shared";
 import { sha256Hex } from "./crypto";
+import { rowToInput } from "./campaigns";
 import type { DeviceRow } from "./device-auth";
 
 const s = schema;
@@ -45,24 +46,7 @@ export async function buildManifest(db: Db, device: DeviceRow, now = new Date())
     );
 
   // 2) กฎของโครงการ
-  const [settings] = await db.select().from(s.projectSettings).where(eq(s.projectSettings.projectCode, project));
-  const requireApproval = settings?.requireAdApproval ?? true;
-  const blocked = new Set(
-    (
-      await db
-        .select({ code: s.projectCategoryBlocks.categoryCode })
-        .from(s.projectCategoryBlocks)
-        .where(eq(s.projectCategoryBlocks.projectCode, project))
-    ).map((r) => r.code),
-  );
-  const approved = new Set(
-    (
-      await db
-        .select({ id: s.campaignProjectApprovals.campaignId })
-        .from(s.campaignProjectApprovals)
-        .where(and(eq(s.campaignProjectApprovals.projectCode, project), eq(s.campaignProjectApprovals.status, "approved")))
-    ).map((r) => r.id),
-  );
+  const allowed = await projectRules(db, project);
 
   // จอป้าย: สายที่ผ่านป้ายนี้ (ใช้ตัดสิน target ระดับสาย)
   const routesAtStop = new Set<number>();
@@ -78,11 +62,7 @@ export async function buildManifest(db: Db, device: DeviceRow, now = new Date())
   type Picked = { campaign: (typeof rows)[number]["campaign"]; geofenceStops: Set<number>; wholeArea: boolean };
   const picked = new Map<string, Picked>();
   for (const { campaign: c, target: t } of rows) {
-    if (c.kind === "project_pr" && c.ownerProjectCode !== project) continue;
-    if (c.kind === "network_ad") {
-      if (c.categoryCode && blocked.has(c.categoryCode)) continue;
-      if (requireApproval && !approved.has(c.id)) continue;
-    }
+    if (!allowed(c)) continue;
     if (t.deviceId && t.deviceId !== device.id) continue;
 
     let stopForGeofence: number | null = null;
@@ -154,6 +134,126 @@ export async function buildManifest(db: Db, device: DeviceRow, now = new Date())
   }
   items.sort((a, b) => a.priority - b.priority || a.creativeId.localeCompare(b.creativeId));
   return finalize(items);
+}
+
+type CampaignRow = typeof s.campaigns.$inferSelect;
+
+/** กฎของโครงการที่ใช้กับทุกอุปกรณ์: PR ของโครงการอื่นไม่ขึ้น · โฆษณาหมวดที่ห้ามไม่ขึ้น · โฆษณาต้องให้โครงการอนุมัติ (ถ้าเปิดไว้) */
+async function projectRules(db: Db, project: string) {
+  const [settings] = await db.select().from(s.projectSettings).where(eq(s.projectSettings.projectCode, project));
+  const requireApproval = settings?.requireAdApproval ?? true;
+  const blocked = new Set(
+    (
+      await db
+        .select({ code: s.projectCategoryBlocks.categoryCode })
+        .from(s.projectCategoryBlocks)
+        .where(eq(s.projectCategoryBlocks.projectCode, project))
+    ).map((r) => r.code),
+  );
+  const approved = new Set(
+    (
+      await db
+        .select({ id: s.campaignProjectApprovals.campaignId })
+        .from(s.campaignProjectApprovals)
+        .where(and(eq(s.campaignProjectApprovals.projectCode, project), eq(s.campaignProjectApprovals.status, "approved")))
+    ).map((r) => r.id),
+  );
+  return (c: CampaignRow) => {
+    if (c.kind === "project_pr" && c.ownerProjectCode !== project) return false;
+    if (c.kind === "network_ad") {
+      if (c.categoryCode && blocked.has(c.categoryCode)) return false;
+      if (requireApproval && !approved.has(c.id)) return false;
+    }
+    return true;
+  };
+}
+
+// ─── แอป StationAnnouncer (AD-125) ─────────────────────────────────────────
+// สเปก: StationAnnouncer/docs/ads-api-spec.md — แอปรู้แค่โครงการ + ช่วงวันที่ (ไม่รู้รถ/สาย/เวลาในวัน)
+// แคมเปญที่ตั้งเงื่อนไขที่แอปทำตามไม่ได้ = ไม่ส่ง (ไม่ให้โฆษณาเล่นผิดเวลา/ผิดที่) — หน้าแคมเปญเตือนด้วย stationAdIssues
+
+/** เงื่อนไขของแคมเปญที่แอปจอในรถยังทำตามไม่ได้ · [] = ส่งให้แอปได้ */
+export function stationScheduleIssues(c: Pick<CampaignRow, "dailyStart" | "daysOfWeek" | "maxPlaysPerHour">): string[] {
+  const out: string[] = [];
+  if (c.dailyStart) out.push("ตั้งช่วงเวลาในวัน");
+  if (c.daysOfWeek !== 127) out.push("เลือกเฉพาะบางวันในสัปดาห์");
+  if (c.maxPlaysPerHour != null) out.push("จำกัดรอบต่อชั่วโมง");
+  return out;
+}
+
+/** ข้อความเตือนในหน้าแคมเปญ: เหตุที่จะไม่ขึ้นจอในรถ · targets = รายการพื้นที่แสดงของแคมเปญ */
+export function stationAdIssues(c: Pick<CampaignRow, "dailyStart" | "daysOfWeek" | "maxPlaysPerHour">, targets: { projectCode: string; scope: string }[]) {
+  const out = stationScheduleIssues(c);
+  const whole = new Set(targets.filter((t) => t.scope === "project").map((t) => t.projectCode));
+  const partial = [...new Set(targets.filter((t) => !whole.has(t.projectCode)).map((t) => t.projectCode))];
+  if (partial.length) out.push(`ลงเฉพาะสาย/ป้าย/อุปกรณ์ (${partial.join(", ")}) — จอในรถรับได้เฉพาะทั้งโครงการ`);
+  return out;
+}
+
+export type StationAd = {
+  adId: string;
+  title: string;
+  mediaType: "image" | "video";
+  mediaId: string;
+  sha256: string;
+  /** ภาพ: เวลาแสดง (s) · วิดีโอ: null = เล่นจนจบ */
+  durationSeconds: number | null;
+  /** yyyy-MM-dd เวลาไทย รวมวันนั้น */
+  startDate: string;
+  endDate: string | null;
+};
+
+/** โฆษณาที่แอปควรมีในเครื่องตอนนี้ = กำลังแสดง + จะแสดงในอนาคต (แอปตัดสินช่วงวันที่เอง) */
+export async function buildStationAds(db: Db, project: string, now = new Date()): Promise<StationAd[]> {
+  const rows = await db
+    .select({ campaign: s.campaigns, target: s.campaignTargets })
+    .from(s.campaignTargets)
+    .innerJoin(s.campaigns, eq(s.campaigns.id, s.campaignTargets.campaignId))
+    .where(
+      and(
+        eq(s.campaignTargets.projectCode, project),
+        eq(s.campaigns.status, "approved"),
+        or(isNull(s.campaigns.endsAt), gt(s.campaigns.endsAt, now)),
+      ),
+    );
+  const allowed = await projectRules(db, project);
+  const picked = new Map<string, CampaignRow>();
+  for (const { campaign: c, target: t } of rows) {
+    // ต้องลงทั้งโครงการ — target ระดับสาย/ป้าย/อุปกรณ์ แอปแยกไม่ได้
+    if (t.routeId != null || t.stopId != null || t.deviceId) continue;
+    if (!allowed(c) || stationScheduleIssues(c).length) continue;
+    picked.set(c.id, c);
+  }
+  if (picked.size === 0) return [];
+
+  const creativeRows = await db
+    .select({ creative: s.creatives, media: s.mediaAssets })
+    .from(s.creatives)
+    .innerJoin(s.mediaAssets, eq(s.mediaAssets.id, s.creatives.mediaId))
+    .where(and(inArray(s.creatives.campaignId, [...picked.keys()]), eq(s.creatives.channel, "announcer_screen"), eq(s.creatives.active, true)))
+    .orderBy(s.creatives.createdAt);
+
+  const ads: (StationAd & { priority: number; startsAt: number })[] = [];
+  for (const { creative: cr, media: m } of creativeRows) {
+    if (m.deletedAt || !m.sha256 || (m.kind !== "image" && m.kind !== "video")) continue;
+    const c = picked.get(cr.campaignId)!;
+    const v = rowToInput(c);
+    ads.push({
+      adId: cr.id,
+      title: c.name,
+      mediaType: m.kind,
+      mediaId: m.id,
+      sha256: m.sha256,
+      durationSeconds: m.kind === "image" ? Math.min(300, Math.max(1, Math.round((m.durationMs ?? 10_000) / 1000))) : null,
+      startDate: v.startDate,
+      endDate: v.endDate,
+      priority: c.kind === "system" ? PLAY_PRIORITY.emergency : PLAY_PRIORITY[c.kind],
+      startsAt: c.startsAt.getTime(),
+    });
+  }
+  // ลำดับ = ลำดับที่แอปต่อท้ายโฆษณาใหม่: ประกาศระบบ → คอนเทนต์โครงการ → โฆษณา แล้วตามวันเริ่ม (Array.sort คงลำดับเดิมเมื่อเท่ากัน)
+  ads.sort((a, b) => a.priority - b.priority || a.startsAt - b.startsAt);
+  return ads.map(({ priority: _p, startsAt: _s, ...a }) => a);
 }
 
 function finalizeManifest(device: DeviceRow, items: ManifestItem[], emergencies: DeviceManifest["emergencies"], now: Date) {

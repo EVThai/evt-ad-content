@@ -203,8 +203,8 @@ export function MediaManager({ advertiserId, media, limits }: { advertiserId: st
           {(Object.keys(limits) as UploadKind[]).map((k) => `${KIND_LABELS[k]} ≤ ${formatBytes(limits[k].maxBytes)}`).join(" · ")}
         </p>
         <p className="mt-1 text-xs text-gray-500">
-          วิดีโอยาวไม่เกิน {MEDIA_SPEC.maxDurationMs / 1000} วินาที · วิดีโอ/ภาพแนวนอน 16:9 ระหว่าง {MEDIA_SPEC.minWidth}×
-          {Math.round((MEDIA_SPEC.minWidth * MEDIA_SPEC.screen.height) / MEDIA_SPEC.screen.width)} ถึง {MEDIA_SPEC.screen.width}×{MEDIA_SPEC.screen.height} · วิดีโอ H.264
+          วิดีโอยาวไม่เกิน {MEDIA_SPEC.maxDurationMs / 1000} วินาที · วิดีโอ/ภาพแนวนอน 16:9 (จอป้าย) หรือแนวตั้ง 9:16 (จอในรถ) ด้านยาว{" "}
+          {MEDIA_SPEC.minWidth}–{MEDIA_SPEC.screen.width} px · วิดีโอ H.264
         </p>
         {status && (
           <p role="status" className="mt-2 text-sm text-gray-700">

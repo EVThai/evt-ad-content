@@ -182,6 +182,9 @@ export const projectSettings = pgTable("project_settings", {
   requireAdApproval: boolean("require_ad_approval").notNull().default(true),
   /** สัดส่วนเวลาใน loop ที่กันไว้ให้คอนเทนต์ของโครงการ (0–100) */
   prSharePercent: smallint("pr_share_percent").notNull().default(30),
+  /** sha256 ของ key ที่แอป StationAnnouncer ใช้ดึงโฆษณาของโครงการ (AD-125) — ตัว key แสดงครั้งเดียวตอนออก */
+  stationKeyHash: text("station_key_hash").unique(),
+  stationKeyIssuedAt: ts("station_key_issued_at"),
   updatedAt: updatedAt(),
 });
 
