@@ -152,10 +152,27 @@ export const stationRoutes = new Hono()
             created_at: e.createdAt,
             expires_at: e.expiresAt,
             repeat_every_min: e.repeatEveryMin,
+            // รูป/วิดีโอแนบ (AD-137) — URL อยู่บนโฮสต์ API (ส่ง key) แล้ว redirect ไป R2
+            media: e.media
+              ? { type: e.media.kind, bytes: e.media.bytes, sha256: e.media.sha256, url: `${new URL(c.req.url).origin}/api/station/emergencies/${e.id}/media` }
+              : null,
           }))
         : [],
       server_time: new Date().toISOString(),
     });
+  })
+
+  // ไฟล์แนบประกาศฉุกเฉิน (AD-137) — เฉพาะประกาศที่ยังไม่หมดเวลา/ไม่ถูกยกเลิก
+  .get("/emergencies/:id/media", async (c) => {
+    const id = c.req.param("id");
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return c.json({ error: "not_found" }, 404);
+    const [e] = await getDb()
+      .select({ key: schema.emergencyBroadcasts.mediaR2Key, expiresAt: schema.emergencyBroadcasts.expiresAt, cancelledAt: schema.emergencyBroadcasts.cancelledAt })
+      .from(schema.emergencyBroadcasts)
+      .where(eq(schema.emergencyBroadcasts.id, id))
+      .limit(1);
+    if (!e?.key || e.cancelledAt || e.expiresAt <= new Date()) return c.json({ error: "not_found" }, 404);
+    return c.redirect(await storage.presignDownload(e.key), 302);
   })
 
   // อัปเดตแอป (AD-131) — เวอร์ชันล่าสุดที่ให้ติดตั้ง · latest null = ยังไม่มี · แอปติดตั้งเมื่อ version_code สูงกว่าของตัวเอง

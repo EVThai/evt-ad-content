@@ -328,3 +328,33 @@ test("ประกาศฉุกเฉินเลือกเส้นทา�
   const list = (await (await app.request("/api/admin/emergency", { headers: { cookie: adminCookie } })).json()).emergencies;
   assert.deepEqual(list.slice(0, 3).map((e: any) => e.target), ["ทั้งโครงการ", `เครื่อง ${b.device_id.slice(0, 8)}`, "สาย 31"]);
 });
+
+test("ประกาศฉุกเฉินแนบรูป/วิดีโอ (AD-137): อัปโหลด → ส่ง → แอปได้ลิงก์ไฟล์ · ยกเลิกแล้วโหลดไม่ได้", async () => {
+  const { storage } = await import("../src/server/r2");
+  const sizes = new Map<string, number>();
+  storage.headObject = async (key: string) => (sizes.has(key) ? { bytes: sizes.get(key)!, contentType: null } : null);
+  const { apiKey } = await issueKey("แอปประกาศแนบไฟล์");
+  await db.update(s.emergencyBroadcasts).set({ cancelledAt: new Date() });
+  const reg = (await (await app.request("/api/station/devices/register", { method: "POST", headers: { "x-api-key": apiKey, "content-type": "application/json" }, body: JSON.stringify({ install_id: "22222222-3333-4444-8555-666666666666" }) })).json()) as { device_key: string };
+  const admin = (path: string, body?: unknown) =>
+    app.request(`/api/admin/emergency${path}`, { method: "POST", headers: { cookie: adminCookie, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+
+  assert.equal((await admin("/media-url", { mime: "application/pdf", bytes: 10 })).status, 400);
+  const up = await (await admin("/media-url", { mime: "video/mp4", bytes: 5000 })).json();
+  assert.match(up.key, /^media\/\d{4}\/\d{2}\/[0-9a-f-]{36}\.mp4$/);
+  const media = { key: up.key, mime: "video/mp4", bytes: 5000, sha256: "f".repeat(64) };
+  assert.equal((await admin("", { projectCode: "CU", durationMin: 15, message: "มีไฟล์", media })).status, 409); // ยังไม่อัปโหลด
+  sizes.set(up.key, 5000);
+  const sent = await admin("", { projectCode: "CU", durationMin: 15, message: "ทางเลี่ยงตามแผนที่", media });
+  assert.equal(sent.status, 201);
+  const { id } = await sent.json();
+
+  const st = await (await app.request("/api/station/device/state", { headers: { "x-api-key": apiKey, "x-device-key": reg.device_key, "x-project-code": "CU" } })).json();
+  const e = st.emergencies.find((x: any) => x.id === id);
+  assert.deepEqual([e.media.type, e.media.bytes, e.media.sha256], ["video", 5000, "f".repeat(64)]);
+  assert.match(e.media.url, new RegExp(`/api/station/emergencies/${id}/media$`));
+  assert.equal((await get(new URL(e.media.url).pathname, apiKey)).status, 302);
+
+  assert.equal((await admin(`/${id}/cancel`)).status, 200);
+  assert.equal((await get(new URL(e.media.url).pathname, apiKey)).status, 404);
+});

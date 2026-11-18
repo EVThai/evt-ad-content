@@ -35,6 +35,7 @@ export async function activeEmergencies(db: Db, project: string, now = new Date(
     .map((e) => ({
     id: e.id,
     message: e.message,
+    media: e.mediaR2Key && e.mediaSha256 ? { kind: e.mediaKind!, bytes: e.mediaBytes!, sha256: e.mediaSha256 } : null,
     lang: "th" as const,
     createdAt: e.createdAt.toISOString(),
     expiresAt: e.expiresAt.toISOString(),

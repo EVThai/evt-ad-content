@@ -433,6 +433,12 @@ export const emergencyBroadcasts = pgTable(
      */
     routeIds: integer("route_ids").array(),
     appInstallIds: uuid("app_install_ids").array(),
+    /** รูปหรือวิดีโอแนบ (AD-137) — ไฟล์ใน R2 · ขึ้นเต็มจอในรถพร้อมข้อความ · จอป้ายได้เฉพาะข้อความ */
+    mediaR2Key: text("media_r2_key"),
+    mediaKind: mediaKind("media_kind"),
+    mediaMime: text("media_mime"),
+    mediaBytes: bigint("media_bytes", { mode: "number" }),
+    mediaSha256: text("media_sha256"),
     expiresAt: ts("expires_at").notNull(),
     cancelledAt: ts("cancelled_at"),
     createdBy: uuid("created_by").references(() => users.id),

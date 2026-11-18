@@ -7,6 +7,18 @@ import { getDb, schema } from "@evt/ad-db";
 import { audit } from "../audit";
 import { canAccessProject, requireAdmin, type AdminEnv, type SessionUser } from "../auth";
 import { push, type PushResult } from "../fcm";
+import { MEDIA_LIMITS } from "@evt/ad-shared";
+import { randomUUID } from "crypto";
+import { storage } from "../r2";
+
+/** ไฟล์แนบประกาศฉุกเฉิน (AD-137): รูปหรือวิดีโอ ขนาดตามคลังสื่อ */
+const EMERGENCY_MEDIA: Record<string, { kind: "image" | "video"; ext: string }> = {
+  "image/jpeg": { kind: "image", ext: "jpg" },
+  "image/png": { kind: "image", ext: "png" },
+  "image/webp": { kind: "image", ext: "webp" },
+  "video/mp4": { kind: "video", ext: "mp4" },
+};
+const MEDIA_KEY = /^media\/\d{4}\/\d{2}\/[0-9a-f-]{36}\.(jpg|png|webp|mp4)$/;
 
 const s = schema;
 
@@ -23,6 +35,11 @@ const sendSchema = z.object({
   /** ว่างทั้งคู่ = ทุกอุปกรณ์ในโครงการ (AD-136) */
   routeIds: z.array(z.number().int().positive()).max(100).default([]),
   appInstallIds: z.array(z.uuid()).max(500).default([]),
+  /** ไฟล์แนบที่อัปโหลดแล้วผ่าน /media-url (AD-137) */
+  media: z
+    .object({ key: z.string().regex(MEDIA_KEY), mime: z.string(), bytes: z.number().int().min(1), sha256: z.string().regex(/^[0-9a-f]{64}$/) })
+    .nullable()
+    .default(null),
 });
 
 export type EmergencyItem = {
@@ -36,6 +53,8 @@ export type EmergencyItem = {
   cancelled: boolean;
   /** ขึ้นที่ไหน: "ทั้งโครงการ" หรือรายชื่อเส้นทาง/เครื่อง */
   target: string;
+  /** ไฟล์แนบ (AD-137) */
+  mediaKind: "image" | "video" | null;
 };
 
 export async function listEmergencies(u: SessionUser): Promise<EmergencyItem[]> {
@@ -73,6 +92,7 @@ export async function listEmergencies(u: SessionUser): Promise<EmergencyItem[]> 
     active: !e.cancelledAt && e.expiresAt > now,
     cancelled: !!e.cancelledAt,
     target: targetOf(e),
+    mediaKind: e.mediaKind === "image" || e.mediaKind === "video" ? e.mediaKind : null,
   }));
 }
 
@@ -92,6 +112,28 @@ export const adminEmergencyRoutes = new Hono<AdminEnv>()
   .use(requireAdmin(["super_admin", "project_admin"]))
 
   .get("/", async (c) => c.json({ emergencies: await listEmergencies(c.get("user")) }))
+
+  // ขอ URL อัปโหลดรูป/วิดีโอแนบก่อนส่งประกาศ (AD-137) — ตรงเข้า R2 แบบคลังสื่อ
+  .post("/media-url", async (c) => {
+    const parsed = z.object({ mime: z.string(), bytes: z.number().int().min(1) }).safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: "invalid_body" }, 400);
+    const type = EMERGENCY_MEDIA[parsed.data.mime];
+    if (!type) return c.json({ error: "unsupported_type", message: "แนบได้เฉพาะรูป JPG/PNG/WebP หรือวิดีโอ MP4" }, 400);
+    const max = MEDIA_LIMITS[type.kind].maxBytes;
+    if (parsed.data.bytes > max) return c.json({ error: "file_too_large", message: `ไฟล์ใหญ่เกิน ${max / 1024 / 1024} MB` }, 400);
+    const now = new Date();
+    const key = `media/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/${randomUUID()}.${type.ext}`;
+    return c.json({ key, uploadUrl: await storage.presignUpload(key, parsed.data.mime), headers: { "Content-Type": parsed.data.mime } });
+  })
+
+  // ดูไฟล์แนบในหลังบ้าน
+  .get("/:id/media", async (c) => {
+    const id = c.req.param("id");
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return c.json({ error: "not_found" }, 404);
+    const [e] = await getDb().select().from(s.emergencyBroadcasts).where(eq(s.emergencyBroadcasts.id, id)).limit(1);
+    if (!e?.mediaR2Key || !canAccessProject(c.get("user"), e.projectCode)) return c.json({ error: "not_found" }, 404);
+    return c.redirect(await storage.presignDownload(e.mediaR2Key), 302);
+  })
 
   .post("/", async (c) => {
     const parsed = sendSchema.safeParse(await c.req.json().catch(() => null));
@@ -117,6 +159,14 @@ export const adminEmergencyRoutes = new Hono<AdminEnv>()
       if (ok.length !== installIds.length) return c.json({ error: "invalid_body", message: "มีเครื่องที่ไม่อยู่ในโครงการนี้" }, 400);
     }
     const targeted = routeIds.length > 0 || installIds.length > 0;
+    // ไฟล์แนบต้องอัปโหลดเสร็จและขนาดตรง
+    const m = v.media;
+    const type = m ? EMERGENCY_MEDIA[m.mime] : null;
+    if (m) {
+      if (!type || !m.key.endsWith(`.${type.ext}`)) return c.json({ error: "invalid_body", message: "ชนิดไฟล์แนบไม่ถูกต้อง" }, 400);
+      const head = await storage.headObject(m.key);
+      if (!head || head.bytes !== m.bytes) return c.json({ error: "not_uploaded", message: "ไฟล์แนบยังอัปโหลดไม่เสร็จ — ลองใหม่" }, 409);
+    }
     const [row] = await db
       .insert(s.emergencyBroadcasts)
       .values({
@@ -124,6 +174,7 @@ export const adminEmergencyRoutes = new Hono<AdminEnv>()
         message: v.message,
         routeIds: routeIds.length ? routeIds : null,
         appInstallIds: installIds.length ? installIds : null,
+        ...(m && type ? { mediaR2Key: m.key, mediaKind: type.kind, mediaMime: m.mime, mediaBytes: m.bytes, mediaSha256: m.sha256 } : {}),
         expiresAt: new Date(Date.now() + v.durationMin * 60e3),
         createdBy: me.id,
       })

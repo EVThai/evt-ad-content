@@ -13,6 +13,11 @@ type RouteOption = { id: number; projectCode: string; name: string };
 type DeviceOption = { id: string; name: string; projectCodes: string[] };
 type Target = "project" | "routes" | "devices";
 
+async function sha256Hex(file: File) {
+  const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 export function EmergencyConsole({
   emergencies,
   projects,
@@ -32,6 +37,9 @@ export function EmergencyConsole({
   const [durationMin, setDurationMin] = useState(60);
   const [target, setTarget] = useState<Target>("project");
   const [picked, setPicked] = useState<string[]>([]);
+  // รูปหรือวิดีโอแนบ (AD-137)
+  const [file, setFile] = useState<File | null>(null);
+  const [fileInputKey, setFileInputKey] = useState(0);
   const projectRoutes = routes.filter((r) => r.projectCode === projectCode);
   const projectDevices = devices.filter((d) => d.projectCodes.includes(projectCode));
   const options = target === "routes" ? projectRoutes.map((r) => ({ id: String(r.id), name: r.name })) : target === "devices" ? projectDevices : [];
@@ -63,6 +71,20 @@ export function EmergencyConsole({
     setError(null);
     setResult(null);
     try {
+      // อัปโหลดไฟล์แนบตรงเข้า storage ก่อน แล้วส่งประกาศพร้อมอ้างถึงไฟล์
+      let media: { key: string; mime: string; bytes: number; sha256: string } | null = null;
+      if (file) {
+        const up = await fetch("/api/admin/emergency/media-url", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ mime: file.type, bytes: file.size }),
+        });
+        const u = (await up.json().catch(() => ({}))) as { key?: string; uploadUrl?: string; headers?: Record<string, string>; message?: string };
+        if (!up.ok || !u.key || !u.uploadUrl) throw new Error(u.message ?? "แนบไฟล์ไม่สำเร็จ");
+        const put = await fetch(u.uploadUrl, { method: "PUT", headers: u.headers, body: file });
+        if (!put.ok) throw new Error("อัปโหลดไฟล์แนบไม่สำเร็จ");
+        media = { key: u.key, mime: file.type, bytes: file.size, sha256: await sha256Hex(file) };
+      }
       const res = await fetch("/api/admin/emergency", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -72,6 +94,7 @@ export function EmergencyConsole({
           durationMin,
           routeIds: target === "routes" ? picked.map(Number) : [],
           appInstallIds: target === "devices" ? picked : [],
+          media,
         }),
       });
       const data = (await res.json().catch(() => ({}))) as { message?: string; push?: PushInfo; targeted?: boolean };
@@ -79,11 +102,13 @@ export function EmergencyConsole({
       else {
         setResult(data.targeted ? "ส่งประกาศแล้ว · เครื่องในรถที่เลือกจะขึ้นภายใน ~1 นาที" : `ส่งประกาศแล้ว · ${describe(data.push ?? null)}`);
         setPicked([]);
+        setFile(null);
+        setFileInputKey((k) => k + 1);
         setMessage("");
         router.refresh();
       }
-    } catch {
-      setError("เชื่อมต่อเซิร์ฟเวอร์ไม่ได้");
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : "เชื่อมต่อเซิร์ฟเวอร์ไม่ได้");
     }
     setBusy(false);
   }
@@ -172,6 +197,17 @@ export function EmergencyConsole({
             <textarea required maxLength={300} rows={3} value={message} onChange={(e) => setMessage(e.target.value)} className={input} />
             <span className="text-xs text-gray-500">{message.length}/300</span>
           </label>
+          <label className="block">
+            <span className="text-sm font-medium">แนบรูปหรือวิดีโอ (ไม่บังคับ)</span>
+            <input
+              key={fileInputKey}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,video/mp4"
+              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+              className="mt-1 block text-sm"
+            />
+            <span className="text-xs text-gray-500">ขึ้นเต็มจอในรถพร้อมข้อความและเสียงอ่าน · วิดีโอเล่นวนแบบไม่มีเสียง · จอป้ายแสดงเฉพาะข้อความ</span>
+          </label>
           <button type="submit" disabled={busy} className="rounded-xl bg-red-700 px-4 py-2 text-sm font-medium text-white hover:bg-red-800 disabled:opacity-60">
             {busy ? "กำลังส่ง…" : "ส่งประกาศฉุกเฉิน"}
           </button>
@@ -199,7 +235,16 @@ export function EmergencyConsole({
                 <div className="min-w-0 flex-1">
                   <p className={e.active ? "font-medium" : "text-gray-500"}>{e.message}</p>
                   <p className="text-gray-500">
-                    {e.projectName} · {e.target} · ส่ง {fmt(e.createdAt)} · {e.cancelled ? "ยกเลิกแล้ว" : e.active ? `ถึง ${fmt(e.expiresAt)}` : "หมดเวลาแล้ว"}
+                    {e.projectName} · {e.target}
+                    {e.mediaKind && (
+                      <>
+                        {" · "}
+                        <a href={`/api/admin/emergency/${e.id}/media`} target="_blank" rel="noreferrer" className="text-brand hover:underline">
+                          ดู{e.mediaKind === "image" ? "รูป" : "วิดีโอ"}แนบ
+                        </a>
+                      </>
+                    )}{" "}
+                    · ส่ง {fmt(e.createdAt)} · {e.cancelled ? "ยกเลิกแล้ว" : e.active ? `ถึง ${fmt(e.expiresAt)}` : "หมดเวลาแล้ว"}
                   </p>
                 </div>
                 {e.active && (
