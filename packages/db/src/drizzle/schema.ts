@@ -374,6 +374,20 @@ export const appInstalls = pgTable("app_installs", {
   lastAdCount: integer("last_ad_count"),
   firstSeenAt: createdAt(),
   lastSeenAt: ts("last_seen_at").notNull().defaultNow(),
+  // ─── ลงทะเบียนเครื่อง (AD-134) — แอปลงทะเบียนเองตอนเปิดครั้งแรก ได้ device key อัตโนมัติ ───
+  /** sha256 ของ device key ที่ออกให้เครื่องนี้ · null = ยังไม่ลงทะเบียน (แอปเวอร์ชันก่อน) */
+  deviceKeyHash: text("device_key_hash").unique(),
+  /** รุ่นเครื่อง (Build.MODEL) — ไม่ใช่ข้อมูลส่วนบุคคล */
+  model: text("model"),
+  /** ผู้ดูแลกำหนดจากเว็บ: โครงการ (ล็อกในแอป) และเส้นทางที่เปิดให้ (คนขับเปลี่ยนเส้นทางเองได้) */
+  assignedProjectCode: text("assigned_project_code").references(() => projectRefs.projectCode),
+  assignedRouteId: integer("assigned_route_id").references(() => routeRefs.routeId),
+  /** เส้นทางที่เครื่องรายงานว่าเปิดอยู่ตอนถามสถานะล่าสุด */
+  currentRouteId: integer("current_route_id"),
+  /** ผู้ดูแลกด "สั่งอัพเดตโฆษณา" ล่าสุด — แอปอัพเดตเมื่อค่านี้ใหม่กว่าที่เคยทำ */
+  adsRefreshAt: ts("ads_refresh_at"),
+  /** ปิดใช้ = key ใช้ไม่ได้ แอปไม่ได้โฆษณา/คำสั่ง */
+  disabledAt: ts("disabled_at"),
 });
 
 export const devices = pgTable(
@@ -413,6 +427,18 @@ export const emergencyBroadcasts = pgTable(
       .notNull()
       .references(() => projectRefs.projectCode),
     message: text("message").notNull(),
+    /**
+     * ขึ้นที่ไหน (AD-136) — ว่างทั้งคู่ = ทุกอุปกรณ์ในโครงการ · route_ids = เฉพาะรถแอป StationAnnouncer ที่เปิดเส้นทางเหล่านี้อยู่
+     * app_install_ids = เฉพาะเครื่องแอปเหล่านี้ · ตั้งไว้อย่างใดอย่างหนึ่ง = จอป้าย (manifest) ไม่ได้ประกาศนี้
+     */
+    routeIds: integer("route_ids").array(),
+    appInstallIds: uuid("app_install_ids").array(),
+    /** รูปหรือวิดีโอแนบ (AD-137) — ไฟล์ใน R2 · ขึ้นเต็มจอในรถพร้อมข้อความ · จอป้ายได้เฉพาะข้อความ */
+    mediaR2Key: text("media_r2_key"),
+    mediaKind: mediaKind("media_kind"),
+    mediaMime: text("media_mime"),
+    mediaBytes: bigint("media_bytes", { mode: "number" }),
+    mediaSha256: text("media_sha256"),
     expiresAt: ts("expires_at").notNull(),
     cancelledAt: ts("cancelled_at"),
     createdBy: uuid("created_by").references(() => users.id),

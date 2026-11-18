@@ -30,6 +30,8 @@
 
    PowerShell: `$env:MIGRATION_DATABASE_URL='...'; $env:EVT_APP_PASSWORD='...'; pnpm --filter @evt/ad-db exec tsx scripts/setup-supabase.ts`
 
+   รหัส `evt_app` ตั้งตอนสร้างบัญชีครั้งแรกเท่านั้น — รันซ้ำ (มี migration ใหม่) ไม่เปลี่ยนรหัส จึงไม่กระทบแอปที่ทำงานอยู่ · จะเปลี่ยนรหัสให้ใส่ `RESET_EVT_APP_PASSWORD=1` แล้วแก้ `DATABASE_URL` ใน Vercel ตาม
+
    ทำ: migrate ทั้งหมด → สร้างบัญชี `evt_app` (สิทธิ์อ่าน/เขียนข้อมูล ไม่ใช่เจ้าของตาราง) → timezone `Asia/Bangkok` → ถอนสิทธิ์ `anon`/`authenticated` → หมวดโฆษณาเริ่มต้น
    ผลที่ควรเห็น: `✓ migrate` · `✓ บัญชี evt_app` · `✓ timezone` · `✓ ถอนสิทธิ์ anon, authenticated` · `✓ หมวดโฆษณาเริ่มต้น`
 

@@ -1,3 +1,5 @@
+import { and, asc, eq, inArray } from "drizzle-orm";
+import { getDb, schema } from "@evt/ad-db";
 import { listAppInstalls } from "@/server/routes/admin-app-installs";
 import { listAppKeys } from "@/server/routes/admin-app-keys";
 import { listAppReleases } from "@/server/routes/admin-app-releases";
@@ -12,12 +14,21 @@ import { DevicesManager } from "./devices-manager";
 export default async function DevicesPage() {
   const { user, item } = await requireSection("/devices");
   const [devices, projects, installs] = await Promise.all([listDevices(user, undefined, true), listProjects(user), listAppInstalls(user)]);
+  const activeProjects = projects.filter((p) => p.active).map((p) => ({ code: p.code, name: p.name }));
   return (
     <div>
       <h1 className="text-xl font-bold text-gray-900">{item.label}</h1>
       <p className="mt-0.5 text-sm text-gray-500">{item.desc}</p>
-      <DevicesManager devices={devices} projects={projects.filter((p) => p.active).map((p) => ({ code: p.code, name: p.name }))} />
-      <AppInstalls installs={installs} />
+      <DevicesManager devices={devices} projects={activeProjects} />
+      <AppInstalls
+        installs={installs}
+        projects={activeProjects}
+        routes={await getDb()
+          .select({ id: schema.routeRefs.routeId, projectCode: schema.routeRefs.projectCode, name: schema.routeRefs.name })
+          .from(schema.routeRefs)
+          .where(and(eq(schema.routeRefs.active, true), inArray(schema.routeRefs.projectCode, activeProjects.length ? activeProjects.map((p) => p.code) : [""])))
+          .orderBy(asc(schema.routeRefs.name))}
+      />
       {user.role === "super_admin" && (
         <AppReleases
           releases={await listAppReleases()}

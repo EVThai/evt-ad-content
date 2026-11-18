@@ -1,6 +1,8 @@
 // ตั้งฐานข้อมูล Supabase ครั้งแรก / หลังมี migration ใหม่ — คำสั่งเดียว รันซ้ำได้ (ดู docs/DEPLOY.md)
 //   MIGRATION_DATABASE_URL = Session pooler (5432) ด้วย postgres.<project-ref>
-//   EVT_APP_PASSWORD       = รหัสผ่านของบัญชี evt_app ที่แอปใช้ (ตั้ง/เปลี่ยนให้ทุกครั้งที่รัน) — ส่งผ่าน environment เท่านั้น ห้ามเก็บใน repo
+//   EVT_APP_PASSWORD       = รหัสผ่านของบัญชี evt_app ที่แอปใช้ — ตั้งตอนสร้างบัญชีครั้งแรก · ส่งผ่าน environment เท่านั้น ห้ามเก็บใน repo
+//   RESET_EVT_APP_PASSWORD=1 = เปลี่ยนรหัส evt_app เป็น EVT_APP_PASSWORD (ไม่ตั้ง = บัญชีที่มีแล้วไม่เปลี่ยนรหัส
+//                              เพราะเปลี่ยนแต่ละครั้งแอปบน Vercel ต่อฐานข้อมูลไม่ได้ชั่วครู่)
 // ทำ: migrate → บัญชี evt_app + สิทธิ์ → timezone Asia/Bangkok → ถอนสิทธิ์ Data API (anon/authenticated) → หมวดเริ่มต้น (seed.sql)
 import { readFileSync } from "fs";
 import { fileURLToPath } from "url";
@@ -24,8 +26,11 @@ try {
 
   // บัญชีแอป: ไม่ใช่เจ้าของตาราง — อ่าน/เขียนข้อมูลได้ แก้โครงสร้างไม่ได้
   const exists = (await q("select 1 from pg_roles where rolname = 'evt_app'")).rowCount;
-  const pw = (await q("select quote_literal($1) as v", [appPassword])).rows[0].v as string;
-  await q(`${exists ? "alter" : "create"} role evt_app login password ${pw}`);
+  const resetPassword = !exists || process.env.RESET_EVT_APP_PASSWORD === "1";
+  if (resetPassword) {
+    const pw = (await q("select quote_literal($1) as v", [appPassword])).rows[0].v as string;
+    await q(`${exists ? "alter" : "create"} role evt_app login password ${pw}`);
+  }
   await q("alter role evt_app set timezone = 'Asia/Bangkok'");
   for (const sql of [
     "grant usage on schema public to evt_app",
@@ -35,7 +40,7 @@ try {
     "alter default privileges in schema public grant usage, select on sequences to evt_app",
   ])
     await q(sql);
-  console.log(`✓ บัญชี evt_app (${exists ? "เปลี่ยนรหัสผ่าน" : "สร้างใหม่"})`);
+  console.log(`✓ บัญชี evt_app (${!exists ? "สร้างใหม่" : resetPassword ? "เปลี่ยนรหัสผ่าน" : "มีอยู่แล้ว ไม่เปลี่ยนรหัส"})`);
 
   // ทั้งฐานข้อมูล: บาง plan ไม่ให้ postgres แก้ — บัญชี evt_app ตั้งแล้วด้านบน จึงไม่ถือว่าล้ม
   await q("alter database postgres set timezone = 'Asia/Bangkok'").then(

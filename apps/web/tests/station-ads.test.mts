@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import bcrypt from "bcryptjs";
+import { eq } from "drizzle-orm";
 import { createTestDb, s } from "./helpers/db.mts";
 
 const db = await createTestDb();
@@ -238,4 +239,122 @@ test("อัปเดตแอป (AD-131): อัปโหลด APK → ยื
   assert.equal((await admin(`/${up.releaseId}/revoke`)).status, 200);
   assert.equal(await latest(), null);
   assert.equal((await get(new URL(l.url).pathname, apiKey)).status, 404);
+});
+
+test("ลงทะเบียนเครื่องผ่าน API (AD-134): ได้ device key อัตโนมัติ · สถานะ/คำสั่งจากเว็บ · ประกาศฉุกเฉิน · ปิดใช้ · ลงทะเบียนใหม่", async () => {
+  const { apiKey } = await issueKey("แอปลงทะเบียนเครื่อง");
+  await db.insert(s.routeRefs).values([{ routeId: 7, projectCode: "CU", name: "สาย 7" }, { routeId: 8, projectCode: "KU", name: "สาย KU" }]);
+  const dev = "0b1c2d3e-4f50-4617-8899-aabbccddeeff";
+  const post = (path: string, body: unknown, key = apiKey) =>
+    app.request(`/api/station${path}`, { method: "POST", headers: { "x-api-key": key, "content-type": "application/json" }, body: JSON.stringify(body) });
+  const state = (deviceKey: string, headers: Record<string, string> = {}) =>
+    app.request("/api/station/device/state", { headers: { "x-api-key": apiKey, "x-device-key": deviceKey, ...headers } });
+  const admin = (path: string, method: string, body?: unknown) =>
+    app.request(`/api/admin/app-installs${path}`, { method, headers: { cookie: adminCookie, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+
+  assert.equal((await post("/devices/register", { install_id: dev }, "wrong-key-wrong-key-wrong-key")).status, 401);
+  assert.equal((await post("/devices/register", { install_id: "nope" })).status, 400);
+  const reg = await post("/devices/register", { install_id: dev, app_version: "1.4", model: "Galaxy Tab A8" });
+  assert.equal(reg.status, 201);
+  const { device_id, device_key } = await reg.json();
+  assert.ok(device_key.length >= 40);
+
+  // ถามสถานะ: บันทึกโครงการ/เส้นทางที่เปิดอยู่ · ยังไม่มีคำสั่ง
+  let st = await (await state(device_key, { "x-project-code": "CU", "x-route-id": "7" })).json();
+  assert.deepEqual([st.device_id, st.assigned_project_code, st.assigned_route_id, st.ads_refresh_at, st.emergencies], [device_id, null, null, null, []]);
+  let [row] = await db.select().from(s.appInstalls).where(eq(s.appInstalls.id, device_id));
+  assert.deepEqual([row.projectCode, row.currentRouteId, row.model, row.appVersion], ["CU", 7, "Galaxy Tab A8", "1.4"]);
+  assert.equal((await state("not-a-real-key-not-a-real-key")).status, 401);
+
+  // ผู้ดูแลกำหนดโครงการ/เส้นทาง · เส้นทางต้องอยู่ในโครงการ · สั่งอัพเดตโฆษณา
+  assert.equal((await admin(`/${device_id}`, "PATCH", { assignedProjectCode: "CU", assignedRouteId: 8 })).status, 400);
+  assert.equal((await admin(`/${device_id}`, "PATCH", { assignedProjectCode: "CU", assignedRouteId: 7 })).status, 200);
+  assert.equal((await admin(`/${device_id}/refresh-ads`, "POST")).status, 200);
+  await db.insert(s.emergencyBroadcasts).values({ projectCode: "CU", message: "ถนนปิด เลี่ยงเส้นทาง", expiresAt: new Date(Date.now() + 3600e3) });
+  st = await (await state(device_key, { "x-project-code": "KU" })).json(); // คนขับอยู่ KU แต่เว็บล็อก CU
+  assert.deepEqual([st.assigned_project_code, st.assigned_route_id, !!st.ads_refresh_at], ["CU", 7, true]);
+  assert.deepEqual(st.emergencies.map((e: any) => [e.message, e.repeat_every_min]), [["ถนนปิด เลี่ยงเส้นทาง", 5]]);
+  const listed = (await (await admin("", "GET")).json()).installs.find((i: any) => i.id === device_id);
+  assert.deepEqual([listed.registered, listed.assignedRouteId, listed.model], [true, 7, "Galaxy Tab A8"]);
+
+  // เปลี่ยนโครงการ = ล้างเส้นทางเดิม
+  assert.equal((await admin(`/${device_id}`, "PATCH", { assignedProjectCode: "KU" })).status, 200);
+  assert.equal((await (await state(device_key)).json()).assigned_route_id, null);
+
+  // ปิดใช้: สถานะ/โฆษณา/ลงทะเบียนใหม่ = 403
+  assert.equal((await admin(`/${device_id}`, "PATCH", { disabled: true })).status, 200);
+  assert.equal((await state(device_key)).status, 403);
+  assert.equal((await app.request("/api/station/projects/CU/ads", { headers: { "x-api-key": apiKey, "x-device-id": dev } })).status, 403);
+  assert.equal((await post("/devices/register", { install_id: dev })).status, 403);
+
+  // เปิดใช้แล้วลงทะเบียนใหม่ (key หาย) = key ใหม่ · key เดิมใช้ไม่ได้
+  assert.equal((await admin(`/${device_id}`, "PATCH", { disabled: false })).status, 200);
+  const again = await (await post("/devices/register", { install_id: dev })).json();
+  assert.equal(again.device_id, device_id);
+  assert.equal((await state(device_key)).status, 401);
+  assert.equal((await state(again.device_key)).status, 200);
+  [row] = await db.select().from(s.appInstalls).where(eq(s.appInstalls.id, device_id));
+  assert.equal(row.assignedProjectCode, "KU"); // การกำหนดจากเว็บยังอยู่
+});
+
+test("ประกาศฉุกเฉินเลือกเส้นทาง/เครื่องได้ (AD-136): ขึ้นเฉพาะเครื่องที่ตรง · ทั้งโครงการขึ้นทุกเครื่อง · จอป้ายได้เฉพาะทั้งโครงการ", async () => {
+  const { apiKey } = await issueKey("แอปประกาศเฉพาะ");
+  const { activeEmergencies } = await import("../src/server/manifest");
+  await db.update(s.emergencyBroadcasts).set({ cancelledAt: new Date() });
+  await db.insert(s.routeRefs).values([{ routeId: 31, projectCode: "CU", name: "สาย 31" }, { routeId: 32, projectCode: "CU", name: "สาย 32" }]);
+  const reg = async (id: string) =>
+    (await (await app.request("/api/station/devices/register", { method: "POST", headers: { "x-api-key": apiKey, "content-type": "application/json" }, body: JSON.stringify({ install_id: id }) })).json()) as { device_id: string; device_key: string };
+  const a = await reg("11111111-2222-4333-8444-555555555555");
+  const b = await reg("11111111-2222-4333-8444-666666666666");
+  const seen = async (d: { device_key: string }, route: string) =>
+    ((await (await app.request("/api/station/device/state", { headers: { "x-api-key": apiKey, "x-device-key": d.device_key, "x-project-code": "CU", "x-route-id": route } })).json()) as { emergencies: { message: string }[] }).emergencies.map((e) => e.message).sort();
+  await seen(a, "31"); // ให้เครื่องรายงานโครงการ CU ก่อน (เลือกเครื่องได้เฉพาะเครื่องในโครงการ)
+  await seen(b, "32");
+  const send = (body: object) =>
+    app.request("/api/admin/emergency", { method: "POST", headers: { cookie: adminCookie, "content-type": "application/json" }, body: JSON.stringify({ projectCode: "CU", durationMin: 15, ...body }) });
+
+  assert.equal((await send({ message: "เส้นทางผิดโครงการ", routeIds: [8] })).status, 400);
+  const r = await send({ message: "เฉพาะสาย 31", routeIds: [31] });
+  assert.equal(r.status, 201);
+  assert.equal((await r.json()).targeted, true);
+  assert.equal((await send({ message: "เฉพาะเครื่อง B", appInstallIds: [b.device_id] })).status, 201);
+  assert.equal((await send({ message: "ทั้งโครงการ" })).status, 201);
+
+  assert.deepEqual(await seen(a, "31"), ["ทั้งโครงการ", "เฉพาะสาย 31"]);
+  assert.deepEqual(await seen(b, "32"), ["ทั้งโครงการ", "เฉพาะเครื่อง B"]);
+  assert.deepEqual(await seen(b, "31"), ["ทั้งโครงการ", "เฉพาะสาย 31", "เฉพาะเครื่อง B"]); // เปลี่ยนไปสาย 31 ก็ได้ของสาย 31
+  assert.deepEqual((await activeEmergencies(db, "CU")).map((e) => e.message), ["ทั้งโครงการ"]); // จอป้าย (manifest)
+
+  const list = (await (await app.request("/api/admin/emergency", { headers: { cookie: adminCookie } })).json()).emergencies;
+  assert.deepEqual(list.slice(0, 3).map((e: any) => e.target), ["ทั้งโครงการ", `เครื่อง ${b.device_id.slice(0, 8)}`, "สาย 31"]);
+});
+
+test("ประกาศฉุกเฉินแนบรูป/วิดีโอ (AD-137): อัปโหลด → ส่ง → แอปได้ลิงก์ไฟล์ · ยกเลิกแล้วโหลดไม่ได้", async () => {
+  const { storage } = await import("../src/server/r2");
+  const sizes = new Map<string, number>();
+  storage.headObject = async (key: string) => (sizes.has(key) ? { bytes: sizes.get(key)!, contentType: null } : null);
+  const { apiKey } = await issueKey("แอปประกาศแนบไฟล์");
+  await db.update(s.emergencyBroadcasts).set({ cancelledAt: new Date() });
+  const reg = (await (await app.request("/api/station/devices/register", { method: "POST", headers: { "x-api-key": apiKey, "content-type": "application/json" }, body: JSON.stringify({ install_id: "22222222-3333-4444-8555-666666666666" }) })).json()) as { device_key: string };
+  const admin = (path: string, body?: unknown) =>
+    app.request(`/api/admin/emergency${path}`, { method: "POST", headers: { cookie: adminCookie, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+
+  assert.equal((await admin("/media-url", { mime: "application/pdf", bytes: 10 })).status, 400);
+  const up = await (await admin("/media-url", { mime: "video/mp4", bytes: 5000 })).json();
+  assert.match(up.key, /^media\/\d{4}\/\d{2}\/[0-9a-f-]{36}\.mp4$/);
+  const media = { key: up.key, mime: "video/mp4", bytes: 5000, sha256: "f".repeat(64) };
+  assert.equal((await admin("", { projectCode: "CU", durationMin: 15, message: "มีไฟล์", media })).status, 409); // ยังไม่อัปโหลด
+  sizes.set(up.key, 5000);
+  const sent = await admin("", { projectCode: "CU", durationMin: 15, message: "ทางเลี่ยงตามแผนที่", media });
+  assert.equal(sent.status, 201);
+  const { id } = await sent.json();
+
+  const st = await (await app.request("/api/station/device/state", { headers: { "x-api-key": apiKey, "x-device-key": reg.device_key, "x-project-code": "CU" } })).json();
+  const e = st.emergencies.find((x: any) => x.id === id);
+  assert.deepEqual([e.media.type, e.media.bytes, e.media.sha256], ["video", 5000, "f".repeat(64)]);
+  assert.match(e.media.url, new RegExp(`/api/station/emergencies/${id}/media$`));
+  assert.equal((await get(new URL(e.media.url).pathname, apiKey)).status, 302);
+
+  assert.equal((await admin(`/${id}/cancel`)).status, 200);
+  assert.equal((await get(new URL(e.media.url).pathname, apiKey)).status, 404);
 });

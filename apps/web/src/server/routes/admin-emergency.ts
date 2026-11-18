@@ -1,12 +1,24 @@
 // ประกาศฉุกเฉิน (AD-207) — super_admin ทุกโครงการ · project_admin เฉพาะโครงการที่ดูแล
 // ส่งแล้ว: (1) ขึ้นใน manifest ของทุกอุปกรณ์ในโครงการทันที (2) FCM ปลุกอุปกรณ์ที่มี token ให้ sync เดี๋ยวนี้
-import { and, desc, eq, gt, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { getDb, schema } from "@evt/ad-db";
 import { audit } from "../audit";
 import { canAccessProject, requireAdmin, type AdminEnv, type SessionUser } from "../auth";
 import { push, type PushResult } from "../fcm";
+import { MEDIA_LIMITS } from "@evt/ad-shared";
+import { randomUUID } from "crypto";
+import { storage } from "../r2";
+
+/** ไฟล์แนบประกาศฉุกเฉิน (AD-137): รูปหรือวิดีโอ ขนาดตามคลังสื่อ */
+const EMERGENCY_MEDIA: Record<string, { kind: "image" | "video"; ext: string }> = {
+  "image/jpeg": { kind: "image", ext: "jpg" },
+  "image/png": { kind: "image", ext: "png" },
+  "image/webp": { kind: "image", ext: "webp" },
+  "video/mp4": { kind: "video", ext: "mp4" },
+};
+const MEDIA_KEY = /^media\/\d{4}\/\d{2}\/[0-9a-f-]{36}\.(jpg|png|webp|mp4)$/;
 
 const s = schema;
 
@@ -20,6 +32,14 @@ const sendSchema = z.object({
     .number()
     .int()
     .refine((v) => (EMERGENCY_DURATIONS as readonly number[]).includes(v), { message: "ระยะเวลาประกาศไม่ถูกต้อง" }),
+  /** ว่างทั้งคู่ = ทุกอุปกรณ์ในโครงการ (AD-136) */
+  routeIds: z.array(z.number().int().positive()).max(100).default([]),
+  appInstallIds: z.array(z.uuid()).max(500).default([]),
+  /** ไฟล์แนบที่อัปโหลดแล้วผ่าน /media-url (AD-137) */
+  media: z
+    .object({ key: z.string().regex(MEDIA_KEY), mime: z.string(), bytes: z.number().int().min(1), sha256: z.string().regex(/^[0-9a-f]{64}$/) })
+    .nullable()
+    .default(null),
 });
 
 export type EmergencyItem = {
@@ -31,6 +51,10 @@ export type EmergencyItem = {
   expiresAt: string;
   active: boolean;
   cancelled: boolean;
+  /** ขึ้นที่ไหน: "ทั้งโครงการ" หรือรายชื่อเส้นทาง/เครื่อง */
+  target: string;
+  /** ไฟล์แนบ (AD-137) */
+  mediaKind: "image" | "video" | null;
 };
 
 export async function listEmergencies(u: SessionUser): Promise<EmergencyItem[]> {
@@ -43,6 +67,21 @@ export async function listEmergencies(u: SessionUser): Promise<EmergencyItem[]> 
     .where(u.projectCodes === null ? undefined : inArray(s.emergencyBroadcasts.projectCode, u.projectCodes))
     .orderBy(desc(s.emergencyBroadcasts.createdAt))
     .limit(50);
+  const routeIds = [...new Set(rows.flatMap(({ e }) => e.routeIds ?? []))];
+  const installIds = [...new Set(rows.flatMap(({ e }) => e.appInstallIds ?? []))];
+  const [routeNames, installNames] = await Promise.all([
+    routeIds.length ? getDb().select({ id: s.routeRefs.routeId, name: s.routeRefs.name }).from(s.routeRefs).where(inArray(s.routeRefs.routeId, routeIds)) : [],
+    installIds.length ? getDb().select({ id: s.appInstalls.id, label: s.appInstalls.label, model: s.appInstalls.model }).from(s.appInstalls).where(inArray(s.appInstalls.id, installIds)) : [],
+  ]);
+  const routeName = new Map(routeNames.map((r) => [r.id, r.name]));
+  const installName = new Map(installNames.map((i) => [i.id, i.label ?? i.model ?? i.id.slice(0, 8)]));
+  const targetOf = (e: (typeof rows)[number]["e"]) => {
+    const parts = [
+      ...(e.routeIds ?? []).map((id) => routeName.get(id) ?? `เส้นทาง ${id}`),
+      ...(e.appInstallIds ?? []).map((id) => `เครื่อง ${installName.get(id) ?? id.slice(0, 8)}`),
+    ];
+    return parts.length ? parts.join(", ") : "ทั้งโครงการ";
+  };
   return rows.map(({ e, projectName }) => ({
     id: e.id,
     projectCode: e.projectCode,
@@ -52,6 +91,8 @@ export async function listEmergencies(u: SessionUser): Promise<EmergencyItem[]> 
     expiresAt: e.expiresAt.toISOString(),
     active: !e.cancelledAt && e.expiresAt > now,
     cancelled: !!e.cancelledAt,
+    target: targetOf(e),
+    mediaKind: e.mediaKind === "image" || e.mediaKind === "video" ? e.mediaKind : null,
   }));
 }
 
@@ -72,6 +113,28 @@ export const adminEmergencyRoutes = new Hono<AdminEnv>()
 
   .get("/", async (c) => c.json({ emergencies: await listEmergencies(c.get("user")) }))
 
+  // ขอ URL อัปโหลดรูป/วิดีโอแนบก่อนส่งประกาศ (AD-137) — ตรงเข้า R2 แบบคลังสื่อ
+  .post("/media-url", async (c) => {
+    const parsed = z.object({ mime: z.string(), bytes: z.number().int().min(1) }).safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: "invalid_body" }, 400);
+    const type = EMERGENCY_MEDIA[parsed.data.mime];
+    if (!type) return c.json({ error: "unsupported_type", message: "แนบได้เฉพาะรูป JPG/PNG/WebP หรือวิดีโอ MP4" }, 400);
+    const max = MEDIA_LIMITS[type.kind].maxBytes;
+    if (parsed.data.bytes > max) return c.json({ error: "file_too_large", message: `ไฟล์ใหญ่เกิน ${max / 1024 / 1024} MB` }, 400);
+    const now = new Date();
+    const key = `media/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/${randomUUID()}.${type.ext}`;
+    return c.json({ key, uploadUrl: await storage.presignUpload(key, parsed.data.mime), headers: { "Content-Type": parsed.data.mime } });
+  })
+
+  // ดูไฟล์แนบในหลังบ้าน
+  .get("/:id/media", async (c) => {
+    const id = c.req.param("id");
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return c.json({ error: "not_found" }, 404);
+    const [e] = await getDb().select().from(s.emergencyBroadcasts).where(eq(s.emergencyBroadcasts.id, id)).limit(1);
+    if (!e?.mediaR2Key || !canAccessProject(c.get("user"), e.projectCode)) return c.json({ error: "not_found" }, 404);
+    return c.redirect(await storage.presignDownload(e.mediaR2Key), 302);
+  })
+
   .post("/", async (c) => {
     const parsed = sendSchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: "invalid_body", message: parsed.error.issues.map((i) => i.message).join(" · ") }, 400);
@@ -81,12 +144,51 @@ export const adminEmergencyRoutes = new Hono<AdminEnv>()
     const db = getDb();
     const [p] = await db.select().from(s.projectRefs).where(eq(s.projectRefs.projectCode, v.projectCode)).limit(1);
     if (!p) return c.json({ error: "invalid_project", message: "ไม่พบโครงการ" }, 400);
+    // เส้นทาง/เครื่องที่เลือกต้องอยู่ในโครงการนี้
+    const routeIds = [...new Set(v.routeIds)];
+    const installIds = [...new Set(v.appInstallIds.map((x) => x.toLowerCase()))];
+    if (routeIds.length) {
+      const ok = await db.select({ id: s.routeRefs.routeId }).from(s.routeRefs).where(and(eq(s.routeRefs.projectCode, v.projectCode), inArray(s.routeRefs.routeId, routeIds)));
+      if (ok.length !== routeIds.length) return c.json({ error: "invalid_body", message: "มีเส้นทางที่ไม่อยู่ในโครงการนี้" }, 400);
+    }
+    if (installIds.length) {
+      const ok = await db
+        .select({ id: s.appInstalls.id })
+        .from(s.appInstalls)
+        .where(and(inArray(s.appInstalls.id, installIds), or(eq(s.appInstalls.projectCode, v.projectCode), eq(s.appInstalls.assignedProjectCode, v.projectCode))));
+      if (ok.length !== installIds.length) return c.json({ error: "invalid_body", message: "มีเครื่องที่ไม่อยู่ในโครงการนี้" }, 400);
+    }
+    const targeted = routeIds.length > 0 || installIds.length > 0;
+    // ไฟล์แนบต้องอัปโหลดเสร็จและขนาดตรง
+    const m = v.media;
+    const type = m ? EMERGENCY_MEDIA[m.mime] : null;
+    if (m) {
+      if (!type || !m.key.endsWith(`.${type.ext}`)) return c.json({ error: "invalid_body", message: "ชนิดไฟล์แนบไม่ถูกต้อง" }, 400);
+      const head = await storage.headObject(m.key);
+      if (!head || head.bytes !== m.bytes) return c.json({ error: "not_uploaded", message: "ไฟล์แนบยังอัปโหลดไม่เสร็จ — ลองใหม่" }, 409);
+    }
     const [row] = await db
       .insert(s.emergencyBroadcasts)
-      .values({ projectCode: v.projectCode, message: v.message, expiresAt: new Date(Date.now() + v.durationMin * 60e3), createdBy: me.id })
+      .values({
+        projectCode: v.projectCode,
+        message: v.message,
+        routeIds: routeIds.length ? routeIds : null,
+        appInstallIds: installIds.length ? installIds : null,
+        ...(m && type ? { mediaR2Key: m.key, mediaKind: type.kind, mediaMime: m.mime, mediaBytes: m.bytes, mediaSha256: m.sha256 } : {}),
+        expiresAt: new Date(Date.now() + v.durationMin * 60e3),
+        createdBy: me.id,
+      })
       .returning({ id: s.emergencyBroadcasts.id });
     // บันทึกก่อนส่ง push — ถ้า push ล่ม ประกาศยังอยู่ใน manifest
-    await audit({ userId: me.id, action: "create", entity: "emergency", entityId: row.id, detail: `${v.projectCode} · ${v.durationMin} นาที · ${v.message}` });
+    await audit({
+      userId: me.id,
+      action: "create",
+      entity: "emergency",
+      entityId: row.id,
+      detail: `${v.projectCode} · ${v.durationMin} นาที · ${targeted ? `เส้นทาง [${routeIds.join(",")}] เครื่อง ${installIds.length}` : "ทั้งโครงการ"} · ${v.message}`,
+    });
+    // ประกาศที่เลือกเส้นทาง/เครื่อง ไปเฉพาะแอปในรถ (ถามทุก ~1 นาที) — ไม่ต้องปลุกจอป้าย
+    if (targeted) return c.json({ id: row.id, push: null, targeted: true }, 201);
     const wake = await wakeProject(v.projectCode, { type: "sync", reason: "emergency", id: row.id }).catch((e: unknown) => {
       console.error(e);
       return null;
