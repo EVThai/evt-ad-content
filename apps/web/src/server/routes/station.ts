@@ -1,7 +1,7 @@
 // API โฆษณาสำหรับแอป StationAnnouncer (AD-125) — สเปก: StationAnnouncer/docs/ads-api-spec.md
 // ยืนยันตัวตนด้วย x-api-key = key แอป (AD-126) ใช้ได้ทุกโครงการ ฝังในแอปตอน build · ออก/ยกเลิกที่หน้าอุปกรณ์ (DB เก็บ sha256)
 // ห้ามตอบ 200 + ads: [] ตอนระบบมีปัญหา — แอปจะลบโฆษณาทั้งหมดในเครื่อง (error ทั่วไปตอบ 500 จาก app.onError)
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { createMiddleware } from "hono/factory";
 import { getDb, schema } from "@evt/ad-db";
@@ -27,6 +27,28 @@ const requireAppKey = createMiddleware(async (c, next) => {
   await next();
 });
 
+/** รหัสเครื่องที่แอปสุ่มตอนติดตั้ง (UUID) — รูปแบบอื่น/ไม่ส่ง (แอปเวอร์ชันเก่า) = ไม่บันทึก */
+const INSTALL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * บันทึกเครื่องที่มาขอโฆษณา (AD-127) · ล้มเหลวได้โดยไม่กระทบคำตอบ — ตอบ error แอปจะไม่ได้โฆษณาใหม่เพราะการบันทึก
+ */
+async function recordInstall(installId: string | undefined, appVersion: string | undefined, projectCode: string, adCount: number) {
+  if (!installId || !INSTALL_ID.test(installId)) return;
+  const version = appVersion?.trim().slice(0, 50) || null;
+  try {
+    await getDb()
+      .insert(schema.appInstalls)
+      .values({ installId: installId.toLowerCase(), projectCode, appVersion: version, lastAdCount: adCount })
+      .onConflictDoUpdate({
+        target: schema.appInstalls.installId,
+        set: { projectCode, appVersion: sql`coalesce(${version}, ${schema.appInstalls.appVersion})`, lastAdCount: adCount, lastSeenAt: new Date() },
+      });
+  } catch (e) {
+    console.error("record app install failed", e);
+  }
+}
+
 /** โครงการที่มีอยู่ (ไม่สนว่ายัง active ใน fleet ไหม — โครงการที่หายไปก็แค่ไม่มีโฆษณาใหม่) */
 async function projectExists(code: string) {
   const [p] = await getDb().select({ code: schema.projectRefs.projectCode }).from(schema.projectRefs).where(eq(schema.projectRefs.projectCode, code)).limit(1);
@@ -40,6 +62,7 @@ export const stationRoutes = new Hono()
     const code = c.req.param("code");
     if (!(await projectExists(code))) return c.json(notFound, 404);
     const ads = await buildStationAds(getDb(), code);
+    await recordInstall(c.req.header("x-device-id"), c.req.header("x-app-version"), code, ads.length);
     // URL คงที่ตราบใดไฟล์ไม่เปลี่ยน (สื่อใหม่ = id ใหม่, v = sha256) — แอปใช้ URL ตัดสินว่าต้องโหลดใหม่ไหม
     const base = `${new URL(c.req.url).origin}/api/station/projects/${encodeURIComponent(code)}/media`;
     c.header("Cache-Control", "private, no-cache");

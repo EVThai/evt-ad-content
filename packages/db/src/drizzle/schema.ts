@@ -331,6 +331,24 @@ export const appApiKeys = pgTable("app_api_keys", {
   revokedAt: ts("revoked_at"),
 });
 
+/**
+ * เครื่องที่ติดตั้งแอป StationAnnouncer และมาขอโฆษณา (AD-127) — บันทึกทุกครั้งที่ขอ
+ * install_id = UUID ที่แอปสุ่มตอนติดตั้ง (ไม่ใช่รหัสฮาร์ดแวร์ · ลงแอปใหม่ = รหัสใหม่) · ไม่มีพิกัด/ข้อมูลคนขับ (PDPA)
+ */
+export const appInstalls = pgTable("app_installs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  installId: text("install_id").notNull().unique(),
+  /** โครงการที่ขอโฆษณาครั้งล่าสุด (เครื่องเปลี่ยนโครงการได้ในแอป) */
+  projectCode: text("project_code").references(() => projectRefs.projectCode),
+  appVersion: text("app_version"),
+  /** ชื่อที่ผู้ดูแลตั้ง เช่น "รถ 12 สาย 1" — ให้รู้ว่าเป็นคันไหน */
+  label: text("label"),
+  /** จำนวนโฆษณาที่ได้รอบล่าสุด */
+  lastAdCount: integer("last_ad_count"),
+  firstSeenAt: createdAt(),
+  lastSeenAt: ts("last_seen_at").notNull().defaultNow(),
+});
+
 export const devices = pgTable(
   "devices",
   {

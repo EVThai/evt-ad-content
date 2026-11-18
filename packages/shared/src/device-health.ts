@@ -3,6 +3,9 @@
 export const ONLINE_MINUTES = 30;
 export const SILENT_HOURS = 6;
 
+/** แอป StationAnnouncer ดึงโฆษณาอัตโนมัติวันละครั้ง (+ ตอนเปิดแอป/กดอัพเดต) — ไม่ได้ดึงเกินนี้ = เงียบ (AD-127) */
+export const APP_SILENT_HOURS = 48;
+
 export type DeviceHealth = "online" | "offline" | "silent" | "never";
 
 export function healthOf(lastSeenAt: Date | null, now = new Date()): DeviceHealth {
