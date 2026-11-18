@@ -2,11 +2,22 @@
   "rules": [
     {
       "allowed": {
-        "origins": ["http://localhost:3010"],
-        "methods": ["PUT", "GET", "HEAD"],
-        "headers": ["Content-Type"]
+        "origins": [
+          "http://localhost:3010",
+          "https://evt-ad-content.vercel.app"
+        ],
+        "methods": [
+          "PUT",
+          "GET",
+          "HEAD"
+        ],
+        "headers": [
+          "Content-Type"
+        ]
       },
-      "exposeHeaders": ["ETag"],
+      "exposeHeaders": [
+        "ETag"
+      ],
       "maxAgeSeconds": 3600
     }
   ]
