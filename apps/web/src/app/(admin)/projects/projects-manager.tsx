@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { ProjectSummary } from "@/server/projects";
 import { ProjectAdmins } from "./project-admins";
+import { matchesProject } from "./search";
 
 type Category = { code: string; name: string };
 type Draft = { requireAdApproval: boolean; prSharePercent: number; blockedCategories: string[] };
@@ -12,6 +13,7 @@ type Draft = { requireAdApproval: boolean; prSharePercent: number; blockedCatego
 const btn = "rounded-xl border border-gray-300 px-3 py-1 text-sm hover:bg-gray-50 disabled:opacity-60";
 
 export function ProjectsManager({ projects, categories, canManageAdmins }: { projects: ProjectSummary[]; categories: Category[]; canManageAdmins: boolean }) {
+  const [query, setQuery] = useState("");
   if (projects.length === 0)
     return (
       <p className="mt-6 rounded-xl border border-dashed border-gray-300 bg-white p-4 text-sm text-gray-500">
@@ -19,9 +21,26 @@ export function ProjectsManager({ projects, categories, canManageAdmins }: { pro
       </p>
     );
   const catName = new Map(categories.map((c) => [c.code, c.name]));
+  const shown = projects.filter((p) => matchesProject(p, query));
   return (
     <div className="mt-6 space-y-4">
-      {projects.map((p) => (
+      <div className="flex flex-wrap items-center gap-3">
+        <input
+          type="search"
+          aria-label="ค้นหาโครงการ"
+          placeholder="ค้นหาจากชื่อหรือรหัสโครงการ เช่น จุฬา หรือ CU"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          className="w-full max-w-md rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm focus:border-brand focus:ring-2 focus:ring-brand focus:outline-none"
+        />
+        {query.trim() && (
+          <span className="text-sm text-gray-500">
+            พบ {shown.length} จาก {projects.length} โครงการ
+          </span>
+        )}
+      </div>
+      {shown.length === 0 && <p className="text-sm text-gray-500">ไม่พบโครงการที่ตรงกับ &quot;{query.trim()}&quot;</p>}
+      {shown.map((p) => (
         <ProjectCard key={p.code} project={p} categories={categories} catName={catName} canManageAdmins={canManageAdmins} />
       ))}
     </div>

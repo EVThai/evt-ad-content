@@ -5,6 +5,7 @@ import { getDb } from "@evt/ad-db";
 import { adminAdvertiserRoutes } from "./routes/admin-advertisers";
 import { adminAppInstallRoutes } from "./routes/admin-app-installs";
 import { adminAppKeyRoutes } from "./routes/admin-app-keys";
+import { adminAppReleaseRoutes } from "./routes/admin-app-releases";
 import { adminApprovalRoutes } from "./routes/admin-approvals";
 import { adminCampaignRoutes } from "./routes/admin-campaigns";
 import { adminCreativeRoutes } from "./routes/admin-creatives";
@@ -43,6 +44,7 @@ export const app = new Hono()
   .route("/admin/advertisers", adminAdvertiserRoutes)
   .route("/admin/app-installs", adminAppInstallRoutes)
   .route("/admin/app-keys", adminAppKeyRoutes)
+  .route("/admin/app-releases", adminAppReleaseRoutes)
   .route("/admin/approvals", adminApprovalRoutes)
   .route("/admin/campaigns", adminCampaignRoutes)
   .route("/admin/campaigns", adminCreativeRoutes)

@@ -200,3 +200,42 @@ test("ตั้งค่าการเล่นต่อชิ้น (AD-128): 
   assert.equal(preview.status, 302);
   assert.match(preview.headers.get("location") ?? "", /img/);
 });
+
+test("อัปเดตแอป (AD-131): อัปโหลด APK → ยืนยัน → แอปเห็นเวอร์ชันล่าสุด/ดาวน์โหลด · versionCode ต้องสูงกว่าเดิม · ยกเลิกแล้วไม่ส่ง", async () => {
+  const { storage } = await import("../src/server/r2");
+  const uploaded = new Map<string, number>();
+  storage.headObject = async (key: string) => (uploaded.has(key) ? { bytes: uploaded.get(key)!, contentType: null } : null);
+  const { apiKey } = await issueKey("แอปอัปเดตตัวเอง");
+  const admin = (path: string, body?: unknown) =>
+    app.request(`/api/admin/app-releases${path}`, { method: "POST", headers: { cookie: adminCookie, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const latest = async () => ((await (await get("/api/station/app/latest", apiKey)).json()) as { latest: any }).latest;
+
+  assert.equal(await latest(), null);
+  assert.equal((await get("/api/station/app/latest")).status, 401);
+
+  const up = await (await admin("/upload-url", { versionCode: 2, versionName: "1.1", notes: "แก้ลบโฆษณา", bytes: 1234 })).json();
+  assert.match(up.uploadUrl, /\.apk/);
+  assert.equal(await latest(), null); // ยังไม่ยืนยัน
+  const [row] = await db.select().from(s.appReleases);
+  assert.equal((await admin(`/${up.releaseId}/complete`, { sha256: "e".repeat(64) })).status, 409); // ยังไม่มีไฟล์
+  uploaded.set(row.r2Key, 1234);
+  assert.equal((await admin(`/${up.releaseId}/complete`, { sha256: "e".repeat(64) })).status, 200);
+
+  const l = await latest();
+  assert.deepEqual([l.version_code, l.version_name, l.notes, l.bytes, l.sha256], [2, "1.1", "แก้ลบโฆษณา", 1234, "e".repeat(64)]);
+  assert.match(l.url, new RegExp(`/api/station/app/releases/${up.releaseId}/apk$`));
+  const apk = await get(new URL(l.url).pathname, apiKey);
+  assert.equal(apk.status, 302);
+
+  // versionCode ต้องสูงกว่าทุกเวอร์ชันที่เคยอัปโหลด
+  assert.equal((await admin("/upload-url", { versionCode: 2, versionName: "x", bytes: 1 })).status, 409);
+  assert.equal((await admin("/upload-url", { versionCode: 1, versionName: "x", bytes: 1 })).status, 409);
+  // อัปโหลดค้างไม่ถูกส่งให้แอป
+  assert.equal((await admin("/upload-url", { versionCode: 3, versionName: "1.2", bytes: 1 })).status, 200);
+  assert.equal((await latest()).version_code, 2);
+
+  // ยกเลิก → ไม่ส่ง · ลิงก์เดิมดาวน์โหลดไม่ได้
+  assert.equal((await admin(`/${up.releaseId}/revoke`)).status, 200);
+  assert.equal(await latest(), null);
+  assert.equal((await get(new URL(l.url).pathname, apiKey)).status, 404);
+});
