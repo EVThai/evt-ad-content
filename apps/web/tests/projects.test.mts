@@ -103,3 +103,13 @@ test("ผลต่อ manifest: หมวดที่ห้ามตก · ป�
   const items = (await buildManifest(db, dev)).manifest.items;
   assert.deepEqual(items.map((i) => i.campaignId), [ok.id]); // food ถูกห้าม · alcohol ไม่ต้องรออนุมัติแล้ว
 });
+
+test("ค้นหาโครงการจากชื่อหรือรหัส (AD-133)", async () => {
+  const { matchesProject } = await import("../src/app/(admin)/projects/search");
+  const cu = { code: "CU", name: "โครงการจุฬาลงกรณ์มหาวิทยาลัย" };
+  assert.ok(matchesProject(cu, ""));
+  assert.ok(matchesProject(cu, "  cu "));
+  assert.ok(matchesProject(cu, "จุฬา"));
+  assert.ok(!matchesProject(cu, "ธรรมศาสตร์"));
+  assert.ok(matchesProject({ code: "TU_RG", name: "โครงการ ธรรมศาสตร์ รังสิต" }, "tu_"));
+});
