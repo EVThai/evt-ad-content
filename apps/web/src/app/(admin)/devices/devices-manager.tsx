@@ -1,9 +1,12 @@
 "use client";
 
+// อุปกรณ์แบบเก่า (AD-111) — ลงทะเบียนด้วยมือและใช้ manifest · เลิกเพิ่มใหม่แล้ว ทุกเครื่องลงทะเบียนเองผ่านแอป (AD-138)
+// เหลือไว้ดู/ออก key ใหม่/ปิดใช้ เครื่องที่ลงทะเบียนไว้ก่อน — ไม่มีเครื่องเหลือ = ส่วนนี้ไม่แสดง
+
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { SILENT_HOURS, type DeviceHealth, type DeviceType } from "@evt/ad-shared";
+import { useState } from "react";
+import { SILENT_HOURS, type DeviceHealth } from "@evt/ad-shared";
 import type { DeviceListItem } from "@/server/routes/admin-devices";
 import { DEVICE_TYPE_LABELS } from "../campaigns/labels";
 
@@ -14,35 +17,17 @@ const HEALTH: Record<DeviceHealth, { label: string; style: string }> = {
   silent: { label: `เงียบเกิน ${SILENT_HOURS} ชม.`, style: "bg-red-100 text-red-700" },
   never: { label: "ยังไม่เคยเชื่อมต่อ", style: "bg-amber-100 text-amber-800" },
 };
-const input = "mt-1 w-full rounded-xl border border-gray-300 px-3 py-2 focus:border-brand focus:ring-2 focus:ring-brand focus:outline-none";
 const btn = "rounded-xl border border-gray-300 px-3 py-1 text-sm hover:bg-gray-50 disabled:opacity-60";
 
 const fmt = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString("th-TH", { timeZone: "Asia/Bangkok", dateStyle: "short", timeStyle: "short" }) : "ยังไม่เคยเชื่อมต่อ";
 
-type Draft = { code: string; type: DeviceType; projectCode: string; stopId: string; vehicleRef: string };
-
-export function DevicesManager({ devices, projects }: { devices: DeviceListItem[]; projects: { code: string; name: string }[] }) {
+export function DevicesManager({ devices }: { devices: DeviceListItem[] }) {
   const router = useRouter();
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const [stops, setStops] = useState<{ id: number; name: string }[]>([]);
   /** key ที่เพิ่งออก — แสดงครั้งเดียว */
   const [issued, setIssued] = useState<{ code: string; key: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-
-  const project = draft?.projectCode;
-  useEffect(() => {
-    if (!project) return;
-    let stale = false;
-    fetch(`/api/admin/devices/stops?project=${encodeURIComponent(project)}`)
-      .then((r) => (r.ok ? r.json() : { stops: [] }))
-      .then((d) => !stale && setStops(d.stops))
-      .catch(() => !stale && setStops([]));
-    return () => {
-      stale = true;
-    };
-  }, [project]);
 
   async function call(url: string, method: string, body?: unknown) {
     setBusy(true);
@@ -64,30 +49,22 @@ export function DevicesManager({ devices, projects }: { devices: DeviceListItem[
     }
   }
 
-  async function create(e: React.FormEvent) {
-    e.preventDefault();
-    if (!draft) return;
-    const r = await call("/api/admin/devices", "POST", {
-      code: draft.code,
-      type: draft.type,
-      projectCode: draft.projectCode,
-      stopId: draft.type === "smart_sign" && draft.stopId ? Number(draft.stopId) : null,
-      vehicleRef: draft.type === "announcer" && draft.vehicleRef ? draft.vehicleRef : null,
-    });
-    if (r?.deviceKey) {
-      setIssued({ code: r.code ?? draft.code, key: r.deviceKey });
-      setDraft(null);
-    }
-  }
-
   async function rotate(d: DeviceListItem) {
     if (!confirm(`ออก key ใหม่ให้ ${d.code}? key เดิมจะใช้ไม่ได้ทันที ต้องใส่ key ใหม่ในเครื่อง`)) return;
     const r = await call(`/api/admin/devices/${d.id}/rotate-key`, "POST");
     if (r?.deviceKey) setIssued({ code: d.code, key: r.deviceKey });
   }
 
+  if (devices.length === 0) return null;
   return (
-    <div className="mt-6 space-y-4">
+    <section className="mt-6 space-y-4">
+      <div>
+        <h2 className="font-medium">อุปกรณ์แบบเก่า (ลงทะเบียนด้วยมือ)</h2>
+        <p className="mt-1 text-sm text-gray-500">
+          ลงทะเบียนไว้ก่อนเปลี่ยนเป็นให้เครื่องลงทะเบียนเอง · เครื่องใหม่ไม่ต้องเพิ่มที่นี่ — ติดตั้งแอปแล้วเปิด เครื่องจะขึ้นในรายการด้านบนเอง ·
+          เครื่องที่ไม่ได้ใช้แล้วกด &quot;ปิดใช้&quot;
+        </p>
+      </div>
       {issued && (
         <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm">
           <p className="font-medium">Device key ของ {issued.code} (แสดงครั้งเดียว)</p>
@@ -102,81 +79,6 @@ export function DevicesManager({ devices, projects }: { devices: DeviceListItem[
         <p role="alert" className="text-sm text-red-600">
           {error}
         </p>
-      )}
-
-      {draft ? (
-        <form onSubmit={create} className="space-y-4 rounded-2xl border border-gray-100 bg-white shadow-sm p-5">
-          <h2 className="font-medium">ลงทะเบียนอุปกรณ์</h2>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="block">
-              <span className="text-sm font-medium">รหัสอุปกรณ์</span>
-              <input
-                required
-                placeholder="เช่น SIGN-CU-S05"
-                pattern="[A-Za-z0-9][A-Za-z0-9-]{1,39}"
-                value={draft.code}
-                onChange={(e) => setDraft({ ...draft, code: e.target.value.toUpperCase() })}
-                className={input}
-              />
-            </label>
-            <label className="block">
-              <span className="text-sm font-medium">ประเภท</span>
-              <select value={draft.type} onChange={(e) => setDraft({ ...draft, type: e.target.value as DeviceType })} className={input}>
-                {(Object.keys(TYPE_LABELS) as DeviceType[]).map((t) => (
-                  <option key={t} value={t}>
-                    {TYPE_LABELS[t]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="block">
-              <span className="text-sm font-medium">โครงการ</span>
-              <select value={draft.projectCode} onChange={(e) => setDraft({ ...draft, projectCode: e.target.value, stopId: "" })} className={input}>
-                {projects.map((p) => (
-                  <option key={p.code} value={p.code}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {draft.type === "smart_sign" ? (
-              <label className="block">
-                <span className="text-sm font-medium">ป้ายที่ติดตั้ง</span>
-                <select required value={draft.stopId} onChange={(e) => setDraft({ ...draft, stopId: e.target.value })} className={input}>
-                  <option value="">— เลือก —</option>
-                  {stops.map((st) => (
-                    <option key={st.id} value={st.id}>
-                      {st.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ) : (
-              <label className="block">
-                <span className="text-sm font-medium">เลขรถตามระบบ fleet (ไม่บังคับ)</span>
-                <input maxLength={50} value={draft.vehicleRef} onChange={(e) => setDraft({ ...draft, vehicleRef: e.target.value })} className={input} />
-              </label>
-            )}
-          </div>
-          <div className="flex gap-2">
-            <button type="submit" disabled={busy} className="rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-dark disabled:opacity-60">
-              ลงทะเบียนและออก key
-            </button>
-            <button type="button" className={btn} onClick={() => setDraft(null)}>
-              ยกเลิก
-            </button>
-          </div>
-        </form>
-      ) : (
-        projects.length > 0 && (
-          <button
-            type="button"
-            className="rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-dark"
-            onClick={() => setDraft({ code: "", type: "smart_sign", projectCode: projects[0].code, stopId: "", vehicleRef: "" })}
-          >
-            ลงทะเบียนอุปกรณ์
-          </button>
-        )
       )}
 
       {devices.length === 0 ? (
@@ -238,6 +140,6 @@ export function DevicesManager({ devices, projects }: { devices: DeviceListItem[
           </table>
         </div>
       )}
-    </div>
+    </section>
   );
 }

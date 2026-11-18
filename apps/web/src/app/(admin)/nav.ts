@@ -11,7 +11,7 @@ export const NAV: readonly NavItem[] = [
   { href: "/approvals", icon: "approvals", label: "อนุมัติโฆษณา", desc: "โฆษณาที่รอโครงการอนุมัติ", roles: ["super_admin", "project_admin"], task: "AD-110" },
   { href: "/advertisers", icon: "advertisers", label: "ผู้ลงโฆษณา / สื่อ", desc: "ผู้ลงโฆษณาและคลังสื่อของแต่ละราย (วิดีโอ ภาพ)", roles: ["super_admin", "sales", "project_admin"], task: "AD-105" },
   { href: "/projects", icon: "projects", label: "โครงการ", desc: "หมวดที่ห้ามแสดง · การอนุมัติโฆษณา · สัดส่วนคอนเทนต์โครงการ", roles: ["super_admin", "project_admin"], task: "AD-102" },
-  { href: "/devices", icon: "devices", label: "อุปกรณ์", desc: "จอในรถและจอป้าย — ลงทะเบียน ออก key สถานะ", roles: ["super_admin", "project_admin"], task: "AD-111" },
+  { href: "/devices", icon: "devices", label: "อุปกรณ์", desc: "เครื่องลงทะเบียนเองเมื่อเปิดแอป — กำหนดโครงการ/เส้นทาง สั่งอัพเดตโฆษณา สถานะ อัปเดตแอป", roles: ["super_admin", "project_admin"], task: "AD-111" },
   { href: "/emergency", icon: "emergency", label: "ประกาศฉุกเฉิน", desc: "ส่งข้อความด่วนให้ทุกอุปกรณ์ในโครงการเล่น/แสดงทันที", roles: ["super_admin", "project_admin"], task: "AD-207" },
   { href: "/reports", icon: "reports", label: "รายงาน", desc: "Proof-of-Play รายวัน ต่อแคมเปญ / โครงการ / อุปกรณ์", roles: ALL, task: "AD-401" },
 ];
