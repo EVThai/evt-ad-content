@@ -185,3 +185,27 @@ describe("ลำดับและ ETag", () => {
     assert.equal(r.manifest.device.id, sign.id);
   });
 });
+
+describe("ตั้งค่าการเล่นต่อชิ้น (AD-128)", () => {
+  test("ช่วงวันที่ของชิ้นตัดช่วงแคมเปญ · ชิ้นที่ยังไม่เริ่ม/จบแล้วไม่ขึ้น · ภาพใช้วินาทีของชิ้น · เรียงตามลำดับที่ตั้ง", async () => {
+    const [img] = await db
+      .insert(s.mediaAssets)
+      .values({ r2Key: "i", kind: "image", mime: "image/png", originalName: "i.png", bytes: 10, sha256: "b".repeat(64), durationMs: 10_000 })
+      .returning();
+    const c = await mk("แคมเปญ", "system", { endsAt: new Date(Date.now() + 30 * DAY) }, {}, "smart_sign", { mediaId: img.id, displayMs: 4_000, sortOrder: 2 });
+    const later = new Date(Date.now() + 5 * DAY);
+    await db.insert(s.creatives).values([
+      { campaignId: c.id, channel: "smart_sign", mediaId, sortOrder: 1, endsAt: later },
+      { campaignId: c.id, channel: "smart_sign", mediaId, sortOrder: 0, startsAt: later }, // ยังไม่เริ่ม
+      { campaignId: c.id, channel: "smart_sign", mediaId, sortOrder: 0, endsAt: past }, // จบแล้ว
+    ]);
+    const { manifest } = await buildManifest(db, sign);
+    assert.deepEqual(
+      manifest.items.map((i) => [i.media?.kind, i.media?.durationMs, i.window.endsAt]),
+      [
+        ["video", null, later.toISOString()],
+        ["image", 4_000, c.endsAt!.toISOString()],
+      ],
+    );
+  });
+});

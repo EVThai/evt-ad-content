@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { ProjectSummary } from "@/server/projects";
@@ -79,6 +80,10 @@ function ProjectCard({
             {p.routes} สาย · {p.stops} ป้าย · {p.devices} อุปกรณ์
           </p>
         </div>
+        <div className="flex flex-wrap gap-2">
+        <Link href={`/projects/${encodeURIComponent(p.code)}/preview`} className={btn}>
+          ดูตัวอย่างจอในรถ
+        </Link>
         {!draft && (
           <button
             type="button"
@@ -90,6 +95,7 @@ function ProjectCard({
             แก้ไขการตั้งค่า
           </button>
         )}
+        </div>
       </div>
 
       {draft ? (

@@ -309,6 +309,14 @@ export const creatives = pgTable(
     text: text("text"),
     lang: text("lang"),
     active: boolean("active").notNull().default(true),
+    // ─── ตั้งค่าการเล่น (AD-128) — แก้ได้ตลอด ไม่ต้องอนุมัติใหม่ (ไม่เปลี่ยนเนื้อหา · วันที่อยู่ในช่วงของแคมเปญเสมอ) ───
+    /** ภาพ: เวลาแสดง (ms) ของชิ้นนี้ · null = ใช้ค่าที่ตั้งไว้ที่สื่อ */
+    displayMs: integer("display_ms"),
+    /** ลำดับในแคมเปญ (น้อย = ก่อน) */
+    sortOrder: integer("sort_order").notNull().default(0),
+    /** ช่วงวันที่ของชิ้นนี้ (00:00 เวลาไทย, ends_at = วันถัดจากวันสุดท้าย) · null = ตามแคมเปญ */
+    startsAt: ts("starts_at"),
+    endsAt: ts("ends_at"),
     createdAt: createdAt(),
   },
   (t) => [index("creatives_campaign_idx").on(t.campaignId)],

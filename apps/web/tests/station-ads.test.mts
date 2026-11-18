@@ -155,3 +155,48 @@ test("บันทึกเครื่องที่ขอโฆษณา (AD-
   assert.deepEqual((await (await app.request("/api/admin/app-installs", { headers: { cookie: paCookie } })).json()).installs, []);
   assert.equal((await patch(paCookie, "x")).status, 404);
 });
+
+test("ตั้งค่าการเล่นต่อชิ้น (AD-128): วินาที · ช่วงวันที่ในช่วงแคมเปญ · ลำดับ · เปิด/ปิด — แก้ได้แม้อนุมัติแล้ว และส่งถึงแอป", async () => {
+  const { apiKey } = await issueKey("แอปตั้งค่าการเล่น");
+  const ads = async () => ((await (await get("/api/station/projects/CU/ads", apiKey)).json()) as { ads: any[] }).ads;
+  const base = `/api/admin/campaigns/${sys.campaign.id}/creatives`;
+  const call = (path: string, method: string, body?: unknown) =>
+    app.request(base + path, { method, headers: { cookie: adminCookie, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const ymd = (d: Date) => new Date(d.getTime() + 7 * 3600e3).toISOString().slice(0, 10);
+  const campStart = ymd(sys.campaign.startsAt);
+
+  // วินาทีของภาพ (แคมเปญสถานะ approved แล้ว)
+  assert.equal((await call(`/${sys.creative.id}`, "PATCH", { displayMs: 12_000 })).status, 200);
+  assert.equal((await ads()).find((a) => a.ad_id === sys.creative.id).duration_seconds, 12);
+  const adBase = `/api/admin/campaigns/${ad.campaign.id}/creatives/${ad.creative.id}`;
+  const video = await app.request(adBase, { method: "PATCH", headers: { cookie: adminCookie, "content-type": "application/json" }, body: JSON.stringify({ displayMs: 5000 }) });
+  assert.equal(video.status, 400); // วิดีโอเล่นจนจบ
+
+  // ช่วงวันที่ต้องอยู่ในช่วงแคมเปญ · จบแล้ว = ไม่ส่ง · ล้าง = กลับมา
+  assert.equal((await call(`/${sys.creative.id}`, "PATCH", { startDate: "2000-01-01" })).status, 400);
+  assert.equal((await call(`/${sys.creative.id}`, "PATCH", { endDate: "2099-12-31" })).status, 400);
+  assert.equal((await call(`/${sys.creative.id}`, "PATCH", { endDate: campStart })).status, 200);
+  assert.equal((await ads()).some((a) => a.ad_id === sys.creative.id), false);
+  assert.equal((await call(`/${sys.creative.id}`, "PATCH", { endDate: "2098-06-30" })).status, 200);
+  assert.equal((await ads()).find((a) => a.ad_id === sys.creative.id).end_date, "2098-06-30");
+  assert.equal((await call(`/${sys.creative.id}`, "PATCH", { endDate: null })).status, 200);
+  assert.equal((await ads()).find((a) => a.ad_id === sys.creative.id).end_date, "2099-01-01");
+
+  // ลำดับในแคมเปญ
+  const img2 = await media("img2", "image", 5_000);
+  const [second] = await db.insert(s.creatives).values({ campaignId: sys.campaign.id, channel: "announcer_screen", mediaId: img2.id, sortOrder: 1 }).returning();
+  const order = async () => (await ads()).filter((a) => [sys.creative.id, second.id].includes(a.ad_id)).map((a) => a.ad_id);
+  assert.deepEqual(await order(), [sys.creative.id, second.id]);
+  assert.equal((await call("/order", "PUT", { ids: [sys.creative.id] })).status, 409); // ต้องส่งครบทุกชิ้น
+  assert.equal((await call("/order", "PUT", { ids: [second.id, sys.creative.id] })).status, 200);
+  assert.deepEqual(await order(), [second.id, sys.creative.id]);
+
+  // ปิดใช้ = ไม่ส่ง
+  assert.equal((await call(`/${second.id}`, "PATCH", { active: false })).status, 200);
+  assert.deepEqual(await order(), [sys.creative.id]);
+
+  // ดูตัวอย่างสื่อของชิ้นในหน้าแคมเปญ
+  const preview = await call(`/${sys.creative.id}/media`, "GET");
+  assert.equal(preview.status, 302);
+  assert.match(preview.headers.get("location") ?? "", /img/);
+});
