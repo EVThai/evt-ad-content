@@ -65,6 +65,8 @@ pnpm --filter @evt/ad-db create-admin
 | R2 presigned URL / HeadObject | `apps/web/src/server/r2.ts` (route เรียกผ่าน `storage` — test แทนที่ได้) |
 | ทุก route เข้า Hono ที่ | `apps/web/src/app/api/[[...route]]/route.ts` → `src/server/app.ts` |
 
+**ขึ้นระบบจริง:** ทำตาม `docs/DEPLOY.md` (Supabase → R2 → Vercel → evt-office → Station API → cron → ตรวจ → แอป) · ตั้งฐานข้อมูลด้วย `packages/db/scripts/setup-supabase.ts`
+
 ## 4. API ที่มีแล้ว
 
 | Method | Path | ยืนยันตัวตน | หน้าที่ |
@@ -176,3 +178,4 @@ Test (`apps/web/tests/`, รันด้วย PGlite + migration จริง �
 | 2026-11-18 | Claude (กับ Ahanthrik) | evt-office: push `feat/ad-content-roles` (เมนูย่อยบทบาท AD-119) เข้า `dev` + เปิด PR #4 เข้า `main` (https://github.com/ahanthrik/evt-office/pull/4) | review/merge PR #4 → deploy evt-office → สร้างเมนูย่อย 4 เมนูใน Supabase + ให้สิทธิ์กลุ่ม |
 | 2026-11-18 | Claude (กับ Ahanthrik) | evt-office PR #4 (เมนูบทบาท) merge แล้ว → Vercel deploy evt-office + evt-office-api สำเร็จ · StationAnnouncer: แยก URL/key โฆษณา (`AD_API_BASE_URL`/`AD_API_KEY`) เปิด PR #1 (https://github.com/ahanthrik/StationAnnouncer/pull/1) · debug+unit test ผ่าน, release ขาด key = build ไม่ผ่าน | evt-office: สร้างเมนูย่อย 4 เมนูใน Supabase + ให้สิทธิ์กลุ่ม · แอป: merge PR #1 แล้วทดสอบบนเครื่องจริง (ต้องใช้ HTTPS — แอปไม่ยอม http) |
 | 2026-11-18 | Claude (กับ Ahanthrik) | StationAnnouncer PR #1 merge เข้า main แล้ว — แอปใช้ URL/key โฆษณาแยก | ใส่ `AD_API_BASE_URL`/`AD_API_KEY` + `USE_MOCK_ADS=false` ใน local.properties หลัง deploy เว็บ แล้วทดสอบบนเครื่องจริง |
+| 2026-11-18 | Claude (กับ Ahanthrik) | เตรียมขึ้นระบบ: `docs/DEPLOY.md` (ขั้นตอนครบ + checklist ตรวจหลังขึ้น) · `scripts/setup-supabase.ts` ตั้งฐานข้อมูลคำสั่งเดียว รันซ้ำได้ (ทดสอบกับฐานข้อมูลเปล่า: migration 9 ไฟล์ + evt_app + หมวด 10) · `connectionOptions` ใช้ร่วมกันระหว่างแอปกับสคริปต์ · `pnpm test` 128 ข้อ | ตัดสินใจบัญชี Vercel/Supabase แล้วทำตาม DEPLOY.md ข้อ 1–8 |

@@ -14,15 +14,21 @@ function databaseUrl() {
   return url;
 }
 
-function createDb() {
-  const raw = databaseUrl();
+/** connection string → ค่าเชื่อมต่อของ pg · Supabase: ตรวจใบรับรองด้วย Root CA ที่มากับโค้ด (ใช้ทั้งแอปและสคริปต์ตั้งฐานข้อมูล) */
+export function connectionOptions(raw: string) {
   const u = new URL(raw);
   const isSupabase = /\.supabase\.(com|co)$/i.test(u.hostname);
   // ssl ใน URL จะทับค่า ssl ของ Pool — ตัดออกแล้วกำหนดเองเมื่อเป็น Supabase
   if (isSupabase) for (const p of ["ssl", "sslmode", "sslrootcert", "uselibpqcompat"]) u.searchParams.delete(p);
-  const pool = new Pool({
+  return {
     connectionString: isSupabase ? u.toString() : raw,
     ssl: isSupabase ? { ca: process.env.DATABASE_CA_CERT || SUPABASE_ROOT_CA, rejectUnauthorized: true } : undefined,
+  };
+}
+
+function createDb() {
+  const pool = new Pool({
+    ...connectionOptions(databaseUrl()),
     // Vercel Functions: instance ละ connection น้อยๆ — pooler ของ Supabase จัดการต่อ
     max: 3,
     idleTimeoutMillis: 10_000,
