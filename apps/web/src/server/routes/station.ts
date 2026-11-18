@@ -5,8 +5,8 @@ import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { createMiddleware } from "hono/factory";
 import { getDb, schema } from "@evt/ad-db";
-import { sha256Hex } from "../crypto";
-import { buildStationAds } from "../manifest";
+import { randomToken, sha256Hex } from "../crypto";
+import { activeEmergencies, buildStationAds } from "../manifest";
 import { latestAppRelease } from "./admin-app-releases";
 import { storage } from "../r2";
 
@@ -50,6 +50,19 @@ async function recordInstall(installId: string | undefined, appVersion: string |
   }
 }
 
+/** เครื่องที่ผู้ดูแลปิดใช้ (AD-134) — ไม่ได้โฆษณาและคำสั่ง */
+async function installDisabled(installId: string | undefined) {
+  if (!installId || !INSTALL_ID.test(installId)) return false;
+  const [r] = await getDb()
+    .select({ disabledAt: schema.appInstalls.disabledAt })
+    .from(schema.appInstalls)
+    .where(eq(schema.appInstalls.installId, installId.toLowerCase()))
+    .limit(1);
+  return !!r?.disabledAt;
+}
+
+const disabled = { error: "disabled", message: "เครื่องนี้ถูกปิดใช้ที่ EVT Ad Content" } as const;
+
 /** โครงการที่มีอยู่ (ไม่สนว่ายัง active ใน fleet ไหม — โครงการที่หายไปก็แค่ไม่มีโฆษณาใหม่) */
 async function projectExists(code: string) {
   const [p] = await getDb().select({ code: schema.projectRefs.projectCode }).from(schema.projectRefs).where(eq(schema.projectRefs.projectCode, code)).limit(1);
@@ -62,6 +75,7 @@ export const stationRoutes = new Hono()
   .get("/projects/:code/ads", async (c) => {
     const code = c.req.param("code");
     if (!(await projectExists(code))) return c.json(notFound, 404);
+    if (await installDisabled(c.req.header("x-device-id"))) return c.json(disabled, 403);
     const ads = await buildStationAds(getDb(), code);
     await recordInstall(c.req.header("x-device-id"), c.req.header("x-app-version"), code, ads.length);
     // URL คงที่ตราบใดไฟล์ไม่เปลี่ยน (สื่อใหม่ = id ใหม่, v = sha256) — แอปใช้ URL ตัดสินว่าต้องโหลดใหม่ไหม
@@ -78,6 +92,69 @@ export const stationRoutes = new Hono()
         start_date: a.startDate,
         end_date: a.endDate,
       })),
+    });
+  })
+
+  // ─── ลงทะเบียนเครื่อง + สถานะ (AD-134) ───
+  // แอปลงทะเบียนตอนเปิดครั้งแรก (หรือเมื่อ key หาย) ได้ device key อัตโนมัติ · ใช้ได้ทันที ผู้ดูแลกำหนดโครงการ/เส้นทางทีหลัง
+  // ลงทะเบียนซ้ำด้วย install_id เดิม = ออก key ใหม่ (key เดิมใช้ไม่ได้)
+  .post("/devices/register", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { install_id?: unknown; app_version?: unknown; model?: unknown } | null;
+    const installId = typeof body?.install_id === "string" ? body.install_id.toLowerCase() : "";
+    if (!INSTALL_ID.test(installId)) return c.json({ error: "invalid_body", message: "install_id ต้องเป็น UUID" }, 400);
+    const appVersion = typeof body?.app_version === "string" ? body.app_version.trim().slice(0, 50) || null : null;
+    const model = typeof body?.model === "string" ? body.model.trim().slice(0, 100) || null : null;
+    const key = randomToken(32);
+    const db = getDb();
+    const [cur] = await db.select({ disabledAt: schema.appInstalls.disabledAt }).from(schema.appInstalls).where(eq(schema.appInstalls.installId, installId)).limit(1);
+    if (cur?.disabledAt) return c.json(disabled, 403);
+    const [row] = await db
+      .insert(schema.appInstalls)
+      .values({ installId, appVersion, model, deviceKeyHash: sha256Hex(key) })
+      .onConflictDoUpdate({
+        target: schema.appInstalls.installId,
+        set: { deviceKeyHash: sha256Hex(key), model, appVersion: sql`coalesce(${appVersion}, ${schema.appInstalls.appVersion})`, lastSeenAt: new Date() },
+      })
+      .returning({ id: schema.appInstalls.id });
+    return c.json({ device_id: row.id, device_key: key }, 201);
+  })
+
+  // แอปถามทุก 1 นาที: ส่งโครงการ/เส้นทางที่เปิดอยู่มา (x-project-code, x-route-id) ได้คำสั่งกลับไป
+  .get("/device/state", async (c) => {
+    const key = c.req.header("x-device-key");
+    if (!key || key.length < 20) return c.json(unauthorized, 401);
+    const db = getDb();
+    const [d] = await db.select().from(schema.appInstalls).where(eq(schema.appInstalls.deviceKeyHash, sha256Hex(key))).limit(1);
+    if (!d) return c.json({ error: "unregistered", message: "ไม่พบเครื่องนี้ — ลงทะเบียนใหม่" }, 401);
+    if (d.disabledAt) return c.json(disabled, 403);
+    const reported = c.req.header("x-project-code")?.trim().slice(0, 50) || null;
+    const routeHeader = Number(c.req.header("x-route-id"));
+    const currentRouteId = Number.isInteger(routeHeader) && routeHeader > 0 ? routeHeader : null;
+    const project = d.assignedProjectCode ?? reported;
+    const version = c.req.header("x-app-version")?.trim().slice(0, 50) || null;
+    // โครงการที่รายงานมาต้องมีอยู่จริง (กัน FK ล้ม) — ไม่มีก็ไม่บันทึกโครงการ
+    const knownProject = project && (project === d.projectCode || (await projectExists(project))) ? project : d.projectCode;
+    await db
+      .update(schema.appInstalls)
+      .set({ lastSeenAt: new Date(), projectCode: knownProject, currentRouteId, ...(version ? { appVersion: version } : {}) })
+      .where(eq(schema.appInstalls.id, d.id));
+    c.header("Cache-Control", "private, no-cache");
+    return c.json({
+      device_id: d.id,
+      label: d.label,
+      assigned_project_code: d.assignedProjectCode,
+      assigned_route_id: d.assignedRouteId,
+      ads_refresh_at: d.adsRefreshAt?.toISOString() ?? null,
+      emergencies: knownProject
+        ? (await activeEmergencies(db, knownProject)).map((e) => ({
+            id: e.id,
+            message: e.message,
+            created_at: e.createdAt,
+            expires_at: e.expiresAt,
+            repeat_every_min: e.repeatEveryMin,
+          }))
+        : [],
+      server_time: new Date().toISOString(),
     });
   })
 

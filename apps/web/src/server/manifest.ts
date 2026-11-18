@@ -13,6 +13,24 @@ const s = schema;
 /** ประกาศฉุกเฉินซ้ำทุกกี่นาทีจนหมดอายุ */
 export const EMERGENCY_REPEAT_MIN = 5;
 
+/** ประกาศฉุกเฉินของโครงการที่ยังไม่หมดเวลาและไม่ถูกยกเลิก — ใช้ทั้ง manifest และสถานะเครื่องของแอป StationAnnouncer */
+export async function activeEmergencies(db: Db, project: string, now = new Date()) {
+  return (
+    await db
+      .select()
+      .from(s.emergencyBroadcasts)
+      .where(and(eq(s.emergencyBroadcasts.projectCode, project), isNull(s.emergencyBroadcasts.cancelledAt), gt(s.emergencyBroadcasts.expiresAt, now)))
+      .orderBy(s.emergencyBroadcasts.createdAt)
+  ).map((e) => ({
+    id: e.id,
+    message: e.message,
+    lang: "th" as const,
+    createdAt: e.createdAt.toISOString(),
+    expiresAt: e.expiresAt.toISOString(),
+    repeatEveryMin: EMERGENCY_REPEAT_MIN,
+  }));
+}
+
 type Window = { startsAt: Date; endsAt: Date | null };
 
 /** ช่วงเวลาจริงของชิ้น = ช่วงของแคมเปญ ตัดด้วยช่วงที่ตั้งไว้ที่ชิ้น (AD-128) · endsAt null = ไม่มีกำหนด */
@@ -28,20 +46,7 @@ export const creativeDurationMs = (cr: { displayMs: number | null }, m: { kind: 
 
 export async function buildManifest(db: Db, device: DeviceRow, now = new Date()) {
   const project = device.projectCode;
-  const emergencies = (
-    await db
-      .select()
-      .from(s.emergencyBroadcasts)
-      .where(and(eq(s.emergencyBroadcasts.projectCode, project), isNull(s.emergencyBroadcasts.cancelledAt), gt(s.emergencyBroadcasts.expiresAt, now)))
-      .orderBy(s.emergencyBroadcasts.createdAt)
-  ).map((e) => ({
-    id: e.id,
-    message: e.message,
-    lang: "th" as const,
-    createdAt: e.createdAt.toISOString(),
-    expiresAt: e.expiresAt.toISOString(),
-    repeatEveryMin: EMERGENCY_REPEAT_MIN,
-  }));
+  const emergencies = await activeEmergencies(db, project, now);
   const finalize = (items: ManifestItem[]) => finalizeManifest(device, items, emergencies, now);
 
   // 1) แคมเปญที่อยู่ในช่วงเวลาและอนุมัติแล้ว + มี target ในโครงการของอุปกรณ์

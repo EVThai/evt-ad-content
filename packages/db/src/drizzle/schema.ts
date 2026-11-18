@@ -374,6 +374,20 @@ export const appInstalls = pgTable("app_installs", {
   lastAdCount: integer("last_ad_count"),
   firstSeenAt: createdAt(),
   lastSeenAt: ts("last_seen_at").notNull().defaultNow(),
+  // ─── ลงทะเบียนเครื่อง (AD-134) — แอปลงทะเบียนเองตอนเปิดครั้งแรก ได้ device key อัตโนมัติ ───
+  /** sha256 ของ device key ที่ออกให้เครื่องนี้ · null = ยังไม่ลงทะเบียน (แอปเวอร์ชันก่อน) */
+  deviceKeyHash: text("device_key_hash").unique(),
+  /** รุ่นเครื่อง (Build.MODEL) — ไม่ใช่ข้อมูลส่วนบุคคล */
+  model: text("model"),
+  /** ผู้ดูแลกำหนดจากเว็บ: โครงการ (ล็อกในแอป) และเส้นทางที่เปิดให้ (คนขับเปลี่ยนเส้นทางเองได้) */
+  assignedProjectCode: text("assigned_project_code").references(() => projectRefs.projectCode),
+  assignedRouteId: integer("assigned_route_id").references(() => routeRefs.routeId),
+  /** เส้นทางที่เครื่องรายงานว่าเปิดอยู่ตอนถามสถานะล่าสุด */
+  currentRouteId: integer("current_route_id"),
+  /** ผู้ดูแลกด "สั่งอัพเดตโฆษณา" ล่าสุด — แอปอัพเดตเมื่อค่านี้ใหม่กว่าที่เคยทำ */
+  adsRefreshAt: ts("ads_refresh_at"),
+  /** ปิดใช้ = key ใช้ไม่ได้ แอปไม่ได้โฆษณา/คำสั่ง */
+  disabledAt: ts("disabled_at"),
 });
 
 export const devices = pgTable(

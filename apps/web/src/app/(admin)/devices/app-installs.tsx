@@ -1,29 +1,68 @@
 "use client";
 
-// เครื่องที่ติดตั้งแอป StationAnnouncer และมาขอโฆษณา (AD-127) — ตั้งชื่อเครื่องได้ (บันทึกเมื่อออกจากช่อง)
+// เครื่องที่ติดตั้งแอป StationAnnouncer (AD-127, AD-134) — ตั้งชื่อ · กำหนดโครงการ (ล็อกในแอป) และเส้นทางที่เปิดให้ · สั่งอัพเดตโฆษณา · ปิดใช้
+// แอปถามคำสั่งทุก ~1 นาทีขณะเปิดอยู่ ประกาศฉุกเฉินของโครงการไปถึงเครื่องทางเดียวกัน
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { APP_SILENT_HOURS } from "@evt/ad-shared";
 import type { AppInstallItem } from "@/server/routes/admin-app-installs";
 
+type ProjectOption = { code: string; name: string };
+type RouteOption = { id: number; projectCode: string; name: string };
+
+const btn = "rounded-xl border border-gray-300 px-3 py-1 hover:bg-gray-50 disabled:opacity-60";
+const field = "rounded-xl border border-gray-300 bg-white px-2 py-1 focus:border-brand focus:ring-2 focus:ring-brand focus:outline-none";
 const fmt = (iso: string) => new Date(iso).toLocaleString("th-TH", { timeZone: "Asia/Bangkok" });
 
-export function AppInstalls({ installs }: { installs: AppInstallItem[] }) {
-  const silent = installs.filter((i) => i.silent).length;
+async function send(url: string, method: string, body?: unknown) {
+  const res = await fetch(url, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+  if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { message?: string }).message ?? "บันทึกไม่สำเร็จ");
+  return res.json().catch(() => ({}));
+}
+
+export function AppInstalls({ installs, projects, routes }: { installs: AppInstallItem[]; projects: ProjectOption[]; routes: RouteOption[] }) {
+  const router = useRouter();
+  const [notice, setNotice] = useState<string | null>(null);
+  const silent = installs.filter((i) => i.silent && !i.disabled).length;
+  const routeName = new Map(routes.map((r) => [r.id, r.name]));
+
+  async function refreshAll() {
+    if (!confirm("สั่งทุกเครื่องให้อัพเดตโฆษณาตอนนี้?")) return;
+    try {
+      const r = (await send("/api/admin/app-installs/refresh-ads", "POST")) as { count?: number };
+      setNotice(`สั่งแล้ว ${r.count ?? 0} เครื่อง — เครื่องที่เปิดแอปอยู่จะอัพเดตภายใน ~1 นาที`);
+      router.refresh();
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "สั่งไม่สำเร็จ");
+    }
+  }
+
   return (
     <section className="mt-6 rounded-2xl border border-gray-100 bg-white p-5 text-sm shadow-sm">
-      <h2 className="font-medium">เครื่องที่ดึงโฆษณา (แอป StationAnnouncer)</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-medium">เครื่องที่ติดตั้งแอป StationAnnouncer</h2>
+        {installs.some((i) => i.registered && !i.disabled) && (
+          <button type="button" className={btn} onClick={refreshAll}>
+            สั่งอัพเดตโฆษณาทุกเครื่อง
+          </button>
+        )}
+      </div>
       <p className="mt-1 text-gray-500">
-        บันทึกทุกครั้งที่แอปขอโฆษณา (อัตโนมัติวันละครั้ง + ตอนเปิดแอป/กดอัพเดต) · ไม่ได้ดึงเกิน {APP_SILENT_HOURS} ชม. = เงียบ ·
-        ตั้งชื่อเครื่องให้รู้ว่าเป็นคันไหน · รหัสเครื่องสุ่มตอนติดตั้ง ลงแอปใหม่จะเป็นเครื่องใหม่
+        แอปลงทะเบียนเองตอนเปิดครั้งแรกและถามคำสั่งทุก ~1 นาทีขณะเปิดอยู่ · กำหนดโครงการ = ล็อกโครงการในแอป · กำหนดเส้นทาง = แอปเปิดเส้นทางนั้นให้ (คนขับเปลี่ยนเส้นทางในโครงการเองได้) ·
+        ประกาศฉุกเฉินของโครงการขึ้นเต็มจอพร้อมเสียง · ไม่ได้ติดต่อเกิน {APP_SILENT_HOURS} ชม. = เงียบ
       </p>
       {silent > 0 && <p className="mt-2 text-amber-700">เงียบ {silent} เครื่อง</p>}
+      {notice && (
+        <p role="status" className="mt-2 text-brand">
+          {notice}
+        </p>
+      )}
       {installs.length === 0 ? (
-        <p className="mt-3 text-gray-400">ยังไม่มีเครื่องมาขอโฆษณา (แอปเวอร์ชันเก่าที่ไม่ส่งรหัสเครื่องจะไม่ถูกบันทึก)</p>
+        <p className="mt-3 text-gray-400">ยังไม่มีเครื่อง — ติดตั้งแอปแล้วเปิดครั้งแรก เครื่องจะขึ้นที่นี่เอง</p>
       ) : (
         <ul className="mt-3 divide-y divide-gray-100">
           {installs.map((i) => (
-            <InstallRow key={i.id} install={i} />
+            <InstallRow key={i.id} install={i} projects={projects} routes={routes} routeName={routeName} />
           ))}
         </ul>
       )}
@@ -31,50 +70,119 @@ export function AppInstalls({ installs }: { installs: AppInstallItem[] }) {
   );
 }
 
-function InstallRow({ install: i }: { install: AppInstallItem }) {
+function InstallRow({
+  install: i,
+  projects,
+  routes,
+  routeName,
+}: {
+  install: AppInstallItem;
+  projects: ProjectOption[];
+  routes: RouteOption[];
+  routeName: Map<number, string>;
+}) {
   const router = useRouter();
   const [label, setLabel] = useState(i.label ?? "");
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const base = `/api/admin/app-installs/${i.id}`;
 
-  async function save() {
-    if (label.trim() === (i.label ?? "")) return;
+  async function run(method: string, url: string, body?: unknown) {
+    setBusy(true);
     setError(null);
     try {
-      const res = await fetch(`/api/admin/app-installs/${i.id}`, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ label }),
-      });
-      if (res.ok) router.refresh();
-      else setError(((await res.json().catch(() => ({}))) as { message?: string }).message ?? "บันทึกไม่สำเร็จ");
-    } catch {
-      setError("เชื่อมต่อเซิร์ฟเวอร์ไม่ได้");
+      await send(url, method, body);
+      router.refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "บันทึกไม่สำเร็จ");
     }
+    setBusy(false);
   }
 
+  const projectRoutes = routes.filter((r) => r.projectCode === i.assignedProjectCode);
   return (
-    <li className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2">
-      <input
-        aria-label="ชื่อเครื่อง"
-        placeholder="ตั้งชื่อ เช่น รถ 12 สาย 1"
-        value={label}
-        maxLength={100}
-        onChange={(e) => setLabel(e.target.value)}
-        onBlur={save}
-        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-        className="w-52 rounded-xl border border-gray-300 px-3 py-1 focus:border-brand focus:ring-2 focus:ring-brand focus:outline-none"
-      />
-      <span>{i.projectName ? `${i.projectName} (${i.projectCode})` : (i.projectCode ?? "—")}</span>
-      <span className={i.silent ? "text-amber-700" : "text-gray-500"}>
-        {i.silent && "เงียบ · "}ล่าสุด {fmt(i.lastSeenAt)}
-      </span>
-      <span className="text-gray-500">
-        โฆษณา {i.lastAdCount ?? 0} รายการ · แอป {i.appVersion ?? "ไม่ทราบเวอร์ชัน"} · เริ่มใช้ {fmt(i.firstSeenAt)}
-      </span>
-      {error && (
-        <span role="alert" className="text-red-600">
-          {error}
+    <li className={`space-y-2 py-3 ${i.disabled ? "text-gray-400" : ""}`}>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <input
+          aria-label="ชื่อเครื่อง"
+          placeholder="ตั้งชื่อ เช่น รถ 12 สาย 1"
+          value={label}
+          maxLength={100}
+          disabled={busy}
+          onChange={(e) => setLabel(e.target.value)}
+          onBlur={() => label.trim() !== (i.label ?? "") && run("PATCH", base, { label })}
+          onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+          className={`${field} w-52`}
+        />
+        <span className={i.silent ? "text-amber-700" : "text-gray-500"}>
+          {i.disabled ? "ปิดใช้ · " : i.silent ? "เงียบ · " : ""}ล่าสุด {fmt(i.lastSeenAt)}
         </span>
+        <span className="text-gray-500">
+          อยู่ที่ {i.projectName ? `${i.projectName} (${i.projectCode})` : (i.projectCode ?? "—")}
+          {i.currentRouteId != null && ` · ${routeName.get(i.currentRouteId) ?? `เส้นทาง ${i.currentRouteId}`}`}
+        </span>
+        <span className="text-gray-500">
+          แอป {i.appVersion ?? "?"}
+          {i.model && ` · ${i.model}`} · โฆษณา {i.lastAdCount ?? 0} รายการ
+        </span>
+      </div>
+
+      {i.registered ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-1">
+            โครงการ
+            <select
+              value={i.assignedProjectCode ?? ""}
+              disabled={busy || i.disabled}
+              onChange={(e) => run("PATCH", base, { assignedProjectCode: e.target.value || null })}
+              className={field}
+            >
+              <option value="">— คนขับเลือกเอง —</option>
+              {projects.map((p) => (
+                <option key={p.code} value={p.code}>
+                  {p.name} ({p.code})
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex items-center gap-1">
+            เส้นทาง
+            <select
+              value={i.assignedRouteId ?? ""}
+              disabled={busy || i.disabled || !i.assignedProjectCode}
+              onChange={(e) => run("PATCH", base, { assignedRouteId: e.target.value ? Number(e.target.value) : null })}
+              className={field}
+            >
+              <option value="">— ไม่กำหนด —</option>
+              {projectRoutes.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button type="button" className={btn} disabled={busy || i.disabled} onClick={() => run("POST", `${base}/refresh-ads`)}>
+            สั่งอัพเดตโฆษณา
+          </button>
+          {i.adsRefreshAt && <span className="text-xs text-gray-400">สั่งล่าสุด {fmt(i.adsRefreshAt)}</span>}
+          <button
+            type="button"
+            className={`${btn} ml-auto ${i.disabled ? "" : "text-red-700"}`}
+            disabled={busy}
+            onClick={() =>
+              (i.disabled || confirm("ปิดใช้เครื่องนี้? แอปจะไม่ได้โฆษณาและคำสั่งจนกว่าจะเปิดใช้อีกครั้ง")) && run("PATCH", base, { disabled: !i.disabled })
+            }
+          >
+            {i.disabled ? "เปิดใช้" : "ปิดใช้"}
+          </button>
+        </div>
+      ) : (
+        <p className="text-xs text-gray-400">แอปเวอร์ชันนี้ยังไม่ลงทะเบียน — อัพเดตแอปเป็นเวอร์ชันใหม่เพื่อกำหนดโครงการ/เส้นทางและส่งคำสั่งได้</p>
+      )}
+      {error && (
+        <p role="alert" className="text-red-600">
+          {error}
+        </p>
       )}
     </li>
   );
