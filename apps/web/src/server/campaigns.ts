@@ -59,6 +59,16 @@ export const bangkokMidnight = (ymdStr: string) => new Date(`${ymdStr}T00:00:00+
 export const bangkokYmd = (d: Date) => new Date(d.getTime() + 7 * 3600e3).toISOString().slice(0, 10);
 const addDays = (ymdStr: string, n: number) => bangkokYmd(new Date(bangkokMidnight(ymdStr).getTime() + n * 86400e3));
 
+/** ช่วงเวลา (timestamptz) → วันแรก/วันสุดท้ายตามเวลาไทย · endsAt = 00:00 ของวันถัดจากวันสุดท้าย */
+export function dateRange(startsAt: Date, endsAt: Date | null) {
+  return { startDate: bangkokYmd(startsAt), endDate: endsAt ? addDays(bangkokYmd(endsAt), -1) : null };
+}
+
+/** วันแรก/วันสุดท้าย (เวลาไทย) → ช่วงเวลา (timestamptz) — คู่กับ dateRange */
+export function rangeFromDates(startDate: string, endDate: string | null) {
+  return { startsAt: bangkokMidnight(startDate), endsAt: endDate ? bangkokMidnight(addDays(endDate, 1)) : null };
+}
+
 export function inputToRow(v: CampaignInput) {
   return {
     name: v.name,
@@ -66,8 +76,7 @@ export function inputToRow(v: CampaignInput) {
     ownerProjectCode: v.ownerProjectCode,
     advertiserId: v.advertiserId,
     categoryCode: v.categoryCode,
-    startsAt: bangkokMidnight(v.startDate),
-    endsAt: v.endDate ? bangkokMidnight(addDays(v.endDate, 1)) : null,
+    ...rangeFromDates(v.startDate, v.endDate),
     dailyStart: v.dailyStart,
     dailyEnd: v.dailyEnd,
     daysOfWeek: v.daysOfWeek,
@@ -85,8 +94,7 @@ export function rowToInput(c: CampaignRow): CampaignInput {
     ownerProjectCode: c.ownerProjectCode,
     advertiserId: c.advertiserId,
     categoryCode: c.categoryCode,
-    startDate: bangkokYmd(c.startsAt),
-    endDate: c.endsAt ? addDays(bangkokYmd(c.endsAt), -1) : null,
+    ...dateRange(c.startsAt, c.endsAt),
     dailyStart: c.dailyStart,
     dailyEnd: c.dailyEnd,
     daysOfWeek: c.daysOfWeek,

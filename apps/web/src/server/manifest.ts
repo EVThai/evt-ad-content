@@ -5,13 +5,26 @@ import type { Db } from "@evt/ad-db";
 import { schema } from "@evt/ad-db";
 import { DEVICE_CHANNELS, PLAY_PRIORITY, type DeviceManifest, type ManifestItem } from "@evt/ad-shared";
 import { sha256Hex } from "./crypto";
-import { rowToInput } from "./campaigns";
+import { dateRange } from "./campaigns";
 import type { DeviceRow } from "./device-auth";
 
 const s = schema;
 
 /** ประกาศฉุกเฉินซ้ำทุกกี่นาทีจนหมดอายุ */
 export const EMERGENCY_REPEAT_MIN = 5;
+
+type Window = { startsAt: Date; endsAt: Date | null };
+
+/** ช่วงเวลาจริงของชิ้น = ช่วงของแคมเปญ ตัดด้วยช่วงที่ตั้งไว้ที่ชิ้น (AD-128) · endsAt null = ไม่มีกำหนด */
+export function creativeWindow(c: Window, cr: { startsAt: Date | null; endsAt: Date | null }): Window {
+  const startsAt = cr.startsAt && cr.startsAt > c.startsAt ? cr.startsAt : c.startsAt;
+  const ends = [c.endsAt, cr.endsAt].filter((d): d is Date => d !== null);
+  return { startsAt, endsAt: ends.length ? new Date(Math.min(...ends.map((d) => d.getTime()))) : null };
+}
+
+/** เวลาแสดงของสื่อในชิ้นนี้ (ms): ภาพใช้ค่าที่ตั้งที่ชิ้นก่อน ไม่ตั้ง = ค่าของสื่อ · วิดีโอ = ความยาวไฟล์ */
+export const creativeDurationMs = (cr: { displayMs: number | null }, m: { kind: string; durationMs: number | null }) =>
+  m.kind === "image" ? (cr.displayMs ?? m.durationMs) : m.durationMs;
 
 export async function buildManifest(db: Db, device: DeviceRow, now = new Date()) {
   const project = device.projectCode;
@@ -96,11 +109,15 @@ export async function buildManifest(db: Db, device: DeviceRow, now = new Date())
     );
 
   const items: ManifestItem[] = [];
+  const sortOrder = new Map<string, number>();
   for (const { creative: cr, media: m } of creativeRows) {
     const p = picked.get(cr.campaignId)!;
     const c = p.campaign;
     if (cr.mediaId && (!m || m.deletedAt || !m.sha256)) continue; // สื่อยังไม่พร้อม/ถูกลบ
     if (!cr.mediaId && !cr.text) continue;
+    const w = creativeWindow(c, cr);
+    if (w.startsAt > now || (w.endsAt && w.endsAt <= now)) continue; // ชิ้นนี้ตั้งช่วงวันที่ไว้แคบกว่าแคมเปญ
+    sortOrder.set(cr.id, cr.sortOrder);
     const useGeofence = !p.wholeArea && p.geofenceStops.size > 0;
     items.push({
       creativeId: cr.id,
@@ -115,15 +132,15 @@ export async function buildManifest(db: Db, device: DeviceRow, now = new Date())
             mime: m.mime,
             bytes: m.bytes,
             sha256: m.sha256!,
-            durationMs: m.durationMs,
+            durationMs: creativeDurationMs(cr, m),
             gainDb: m.gainDb,
           }
         : null,
       text: cr.text,
       lang: cr.lang,
       window: {
-        startsAt: c.startsAt.toISOString(),
-        endsAt: c.endsAt?.toISOString() ?? null,
+        startsAt: w.startsAt.toISOString(),
+        endsAt: w.endsAt?.toISOString() ?? null,
         dailyStart: c.dailyStart,
         dailyEnd: c.dailyEnd,
         daysOfWeek: c.daysOfWeek,
@@ -132,7 +149,7 @@ export async function buildManifest(db: Db, device: DeviceRow, now = new Date())
       geofence: useGeofence ? { stopIds: [...p.geofenceStops].sort((a, b) => a - b), radiusM: c.geofenceRadiusM ?? 300 } : null,
     });
   }
-  items.sort((a, b) => a.priority - b.priority || a.creativeId.localeCompare(b.creativeId));
+  items.sort((a, b) => a.priority - b.priority || sortOrder.get(a.creativeId)! - sortOrder.get(b.creativeId)! || a.creativeId.localeCompare(b.creativeId));
   return finalize(items);
 }
 
@@ -231,27 +248,31 @@ export async function buildStationAds(db: Db, project: string, now = new Date())
     .from(s.creatives)
     .innerJoin(s.mediaAssets, eq(s.mediaAssets.id, s.creatives.mediaId))
     .where(and(inArray(s.creatives.campaignId, [...picked.keys()]), eq(s.creatives.channel, "announcer_screen"), eq(s.creatives.active, true)))
-    .orderBy(s.creatives.createdAt);
+    .orderBy(s.creatives.sortOrder, s.creatives.createdAt);
 
   const ads: (StationAd & { priority: number; startsAt: number })[] = [];
   for (const { creative: cr, media: m } of creativeRows) {
     if (m.deletedAt || !m.sha256 || (m.kind !== "image" && m.kind !== "video")) continue;
     const c = picked.get(cr.campaignId)!;
-    const v = rowToInput(c);
+    const w = creativeWindow(c, cr);
+    if (w.endsAt && w.endsAt <= now) continue; // ชิ้นนี้จบแล้วแม้แคมเปญยังไม่จบ
+    const v = dateRange(w.startsAt, w.endsAt);
+    const ms = creativeDurationMs(cr, m);
     ads.push({
       adId: cr.id,
       title: c.name,
       mediaType: m.kind,
       mediaId: m.id,
       sha256: m.sha256,
-      durationSeconds: m.kind === "image" ? Math.min(300, Math.max(1, Math.round((m.durationMs ?? 10_000) / 1000))) : null,
+      durationSeconds: m.kind === "image" ? Math.min(300, Math.max(1, Math.round((ms ?? 10_000) / 1000))) : null,
       startDate: v.startDate,
       endDate: v.endDate,
       priority: c.kind === "system" ? PLAY_PRIORITY.emergency : PLAY_PRIORITY[c.kind],
       startsAt: c.startsAt.getTime(),
     });
   }
-  // ลำดับ = ลำดับที่แอปต่อท้ายโฆษณาใหม่: ประกาศระบบ → คอนเทนต์โครงการ → โฆษณา แล้วตามวันเริ่ม (Array.sort คงลำดับเดิมเมื่อเท่ากัน)
+  // ลำดับ = ลำดับที่แอปต่อท้ายโฆษณาใหม่: ประกาศระบบ → คอนเทนต์โครงการ → โฆษณา แล้วตามวันเริ่มของแคมเปญ
+  // ในแคมเปญเดียวกันตามลำดับที่ตั้งไว้ (query เรียงมาแล้ว · Array.sort คงลำดับเดิมเมื่อเท่ากัน)
   ads.sort((a, b) => a.priority - b.priority || a.startsAt - b.startsAt);
   return ads.map(({ priority: _p, startsAt: _s, ...a }) => a);
 }

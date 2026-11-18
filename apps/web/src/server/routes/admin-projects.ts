@@ -8,6 +8,8 @@ import { getDb, schema } from "@evt/ad-db";
 import { audit } from "../audit";
 import { canAccessProject, requireAdmin, type AdminEnv } from "../auth";
 import { syncRefs } from "../jobs";
+import { buildStationAds } from "../manifest";
+import { storage } from "../r2";
 import { lastProjectSync, listCategories, listProjects } from "../projects";
 
 /** กดดึงข้อมูลซ้ำได้ไม่ถี่กว่านี้ (Station API เป็นของระบบโครงการเดินรถ) */
@@ -83,6 +85,18 @@ export const adminProjectRoutes = new Hono<AdminEnv>()
     // มีผลทันที — session อ่านโครงการของผู้ใช้จาก DB ทุกคำขอ
     await audit({ userId: c.get("user").id, action: "update", entity: "project", entityId: code, detail: `ลบผู้ดูแลโครงการ ${username}` });
     return c.json({ ok: true });
+  })
+
+  // ตัวอย่างจอในรถของโครงการ (AD-129) — สื่อที่อยู่ในรายการโฆษณาของโครงการเท่านั้น · redirect ไป presigned URL อายุสั้น
+  .get("/:code/preview-media/:mediaId", async (c) => {
+    const code = c.req.param("code");
+    const mediaId = c.req.param("mediaId").toLowerCase();
+    if (!canAccessProject(c.get("user"), code)) return c.json({ error: "not_found" }, 404);
+    const db = getDb();
+    if (!(await buildStationAds(db, code)).some((a) => a.mediaId === mediaId)) return c.json({ error: "not_found" }, 404);
+    const [m] = await db.select({ key: s.mediaAssets.r2Key }).from(s.mediaAssets).where(eq(s.mediaAssets.id, mediaId)).limit(1);
+    if (!m) return c.json({ error: "not_found" }, 404);
+    return c.redirect(await storage.presignDownload(m.key), 302);
   })
 
   .put("/:code/settings", async (c) => {

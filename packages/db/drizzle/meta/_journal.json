@@ -71,6 +71,13 @@
       "when": 1794975183057,
       "tag": "0009_app_installs",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1794986079178,
+      "tag": "0010_creative_playback",
+      "breakpoints": true
     }
   ]
 }

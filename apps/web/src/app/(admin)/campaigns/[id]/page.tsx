@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { MediaKind } from "@evt/ad-shared";
-import { EDITABLE_STATUSES, campaignFormOptions, canManage, getCampaign, rowToInput } from "@/server/campaigns";
+import { EDITABLE_STATUSES, campaignFormOptions, canManage, dateRange, getCampaign, rowToInput } from "@/server/campaigns";
 import { listCreatives } from "@/server/routes/admin-creatives";
 import { listMedia } from "@/server/routes/admin-media";
 import { listTargets, targetableProjects } from "@/server/routes/admin-targets";
@@ -35,7 +35,11 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
       </div>
       {!editable && (
         <p className="mt-1 text-sm text-gray-500">
-          {canManage(user, c) ? "แก้ได้เฉพาะแคมเปญที่เป็นร่างหรือถูกปฏิเสธ" : "ดูได้อย่างเดียว"}
+          {canManage(user, c)
+            ? c.status === "ended"
+              ? "แคมเปญจบแล้ว — ดูได้อย่างเดียว"
+              : "รายละเอียดแคมเปญ/พื้นที่/การเพิ่มสื่อ แก้ได้เฉพาะร่างหรือถูกปฏิเสธ · ตั้งค่าการเล่นของสื่อ (วินาที ช่วงวันที่ ลำดับ เปิด/ปิด) แก้ได้ด้านล่าง"
+            : "ดูได้อย่างเดียว"}
         </p>
       )}
       <WorkflowPanel
@@ -64,6 +68,8 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
         creatives={creatives}
         media={editable && c.advertiserId ? (await listMedia(user, c.advertiserId)).filter((m) => m.ready).map((m) => ({ id: m.id, kind: m.kind as MediaKind, originalName: m.originalName })) : []}
         readOnly={!editable}
+        canSetPlayback={canManage(user, c) && c.status !== "ended"}
+        campaignDates={dateRange(c.startsAt, c.endsAt)}
       />
     </div>
   );
