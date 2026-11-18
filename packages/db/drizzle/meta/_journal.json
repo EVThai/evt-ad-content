@@ -57,6 +57,13 @@
       "when": 1794967018017,
       "tag": "0007_station_key",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1794968365028,
+      "tag": "0008_app_api_keys",
+      "breakpoints": true
     }
   ]
 }

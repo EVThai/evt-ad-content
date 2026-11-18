@@ -4,7 +4,6 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { ProjectSummary } from "@/server/projects";
 import { ProjectAdmins } from "./project-admins";
-import { StationKey } from "./station-key";
 
 type Category = { code: string; name: string };
 type Draft = { requireAdApproval: boolean; prSharePercent: number; blockedCategories: string[] };
@@ -171,7 +170,6 @@ function ProjectCard({
         </dl>
       )}
       <ProjectAdmins code={p.code} admins={p.admins} canManage={canManageAdmins} />
-      <StationKey code={p.code} issuedAt={p.stationKeyIssuedAt} />
     </section>
   );
 }

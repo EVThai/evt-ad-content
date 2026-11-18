@@ -1,5 +1,5 @@
 // API โฆษณาสำหรับแอป StationAnnouncer (AD-125) — สเปก StationAnnouncer/docs/ads-api-spec.md
-// key ต่อโครงการ · ส่งเฉพาะที่แอปทำตามได้ (ทั้งโครงการ + ช่วงวันที่) · media_url คงที่ · โหลดสื่อได้เฉพาะในรายการ
+// key แอปเดียวใช้ได้ทุกโครงการ (AD-126) · ส่งเฉพาะที่แอปทำตามได้ (ทั้งโครงการ + ช่วงวันที่) · media_url คงที่ · โหลดสื่อได้เฉพาะในรายการ
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import bcrypt from "bcryptjs";
@@ -55,20 +55,22 @@ const adminCookie =
   (await app.request("/api/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "admin@evthai.com", password: PASSWORD }) }))
     .headers.get("set-cookie")
     ?.split(";")[0] ?? "";
-const issueKey = async (code: string) => {
-  const res = await app.request(`/api/admin/projects/${code}/station-key`, { method: "POST", headers: { cookie: adminCookie } });
+const issueKey = async (label: string) => {
+  const res = await app.request("/api/admin/app-keys", { method: "POST", headers: { cookie: adminCookie, "content-type": "application/json" }, body: JSON.stringify({ label }) });
   assert.equal(res.status, 201);
-  return ((await res.json()) as { apiKey: string }).apiKey;
+  return (await res.json()) as { id: string; apiKey: string };
 };
 const get = (path: string, key?: string) => app.request(path, { headers: key ? { "x-api-key": key } : {} });
 
-let KEY = await issueKey("CU");
+const first = await issueKey("แอป v1");
+const KEY = first.apiKey;
 
-test("ไม่มี key / key ผิด → 401 · key ของโครงการอื่น / ไม่มีโครงการ → 404", async () => {
+test("ไม่มี key / key ผิด → 401 · key เดียวใช้ได้ทุกโครงการ · ไม่มีโครงการ → 404", async () => {
   assert.equal((await get("/api/station/projects/CU/ads")).status, 401);
   assert.equal((await get("/api/station/projects/CU/ads", "wrong-key-wrong-key-wrong-key")).status, 401);
-  const ku = await issueKey("KU");
-  assert.equal((await get("/api/station/projects/CU/ads", ku)).status, 404);
+  const ku = await get("/api/station/projects/KU/ads", KEY);
+  assert.equal(ku.status, 200);
+  assert.deepEqual(await ku.json(), { project_code: "KU", ads: [] });
   assert.equal((await get("/api/station/projects/NOPE/ads", KEY)).status, 404);
 });
 
@@ -100,11 +102,17 @@ test("ไฟล์สื่อ: ในรายการ → 302 · ไม่อ
   assert.equal((await get(`/api/station/projects/CU/media/${img.id}`)).status, 401);
 });
 
-test("ออก key ใหม่ → key เดิมใช้ไม่ได้ทันที", async () => {
-  const old = KEY;
-  KEY = await issueKey("CU");
-  assert.equal((await get("/api/station/projects/CU/ads", old)).status, 401);
+test("หมุน key: ออกอันใหม่แล้วอันเดิมยังใช้ได้ · ยกเลิกแล้วใช้ไม่ได้ทันที · บันทึกเวลาใช้ล่าสุด", async () => {
+  const second = await issueKey("แอป v2");
   assert.equal((await get("/api/station/projects/CU/ads", KEY)).status, 200);
+  assert.equal((await get("/api/station/projects/CU/ads", second.apiKey)).status, 200);
+  const revoke = await app.request(`/api/admin/app-keys/${first.id}/revoke`, { method: "POST", headers: { cookie: adminCookie } });
+  assert.equal(revoke.status, 200);
+  assert.equal((await get("/api/station/projects/CU/ads", KEY)).status, 401);
+  assert.equal((await get("/api/station/projects/CU/ads", second.apiKey)).status, 200);
+  const keys = ((await (await app.request("/api/admin/app-keys", { headers: { cookie: adminCookie } })).json()) as { keys: any[] }).keys;
+  assert.ok(keys.every((k) => k.lastUsedAt));
+  assert.deepEqual(keys.map((k) => [k.label, !!k.revokedAt]).sort(), [["แอป v1", true], ["แอป v2", false]]);
 });
 
 test("เตือนในหน้าแคมเปญ: เงื่อนไขที่จอในรถทำตามไม่ได้", () => {

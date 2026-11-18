@@ -81,9 +81,10 @@ pnpm --filter @evt/ad-db create-admin
 | GET | `/api/device/media/:id` | `x-device-key` | 302 ไป R2 presigned URL |
 | POST | `/api/device/play-logs` | `x-device-key` | log เป็นชุด (≤ 500) · ส่งซ้ำได้ |
 | PUT | `/api/device/fcm-token` | `x-device-key` | token สำหรับประกาศฉุกเฉิน |
-| GET | `/api/station/projects/:code/ads` | `x-api-key` (ต่อโครงการ) | โฆษณาจอในรถตามสเปก `StationAnnouncer/docs/ads-api-spec.md` (AD-125) · ส่งเฉพาะแคมเปญอนุมัติแล้ว ยังไม่จบ ลงทั้งโครงการ ไม่ตั้งเวลา/วัน/รอบต่อชั่วโมง |
+| GET | `/api/station/projects/:code/ads` | `x-api-key` (key แอป ใช้ได้ทุกโครงการ, AD-126) | โฆษณาจอในรถตามสเปก `StationAnnouncer/docs/ads-api-spec.md` (AD-125) · ส่งเฉพาะแคมเปญอนุมัติแล้ว ยังไม่จบ ลงทั้งโครงการ ไม่ตั้งเวลา/วัน/รอบต่อชั่วโมง |
 | GET | `/api/station/projects/:code/media/:id?v=` | `x-api-key` | 302 ไป R2 · URL คงที่ (แอปใช้ตัดสินโหลดใหม่) · ได้เฉพาะสื่อในรายการ |
-| POST | `/api/admin/projects/:code/station-key` | session (ผู้ดูแลระบบ / ผู้ดูแลโครงการนั้น) | ออก key แอป (แสดงครั้งเดียว) · ออกใหม่ = key เดิมใช้ไม่ได้ |
+| GET/POST | `/api/admin/app-keys` | session (ผู้ดูแลระบบ) | รายการ / ออก key แอป StationAnnouncer (แสดงครั้งเดียว) · มีได้หลายอันพร้อมกัน |
+| POST | `/api/admin/app-keys/:id/revoke` | session (ผู้ดูแลระบบ) | ยกเลิก key — มีผลทันที |
 | GET | `/api/admin/media` | session (ไม่รวม ad_approver) | รายการสื่อ (project_admin เห็นเฉพาะของตัวเอง) |
 | POST | `/api/admin/media/upload-url` | 〃 | ตรวจสเปก D-5 → สร้างแถว media + presigned PUT |
 | POST | `/api/admin/media/:id/complete` | 〃 | HeadObject ตรวจขนาดใน R2 → บันทึก sha256 → พร้อมใช้ |
@@ -171,3 +172,4 @@ Test (`apps/web/tests/`, รันด้วย PGlite + migration จริง �
 | 2026-11-17 | Claude (กับ Ahanthrik) | AD-118 ปุ่มดึงข้อมูลโครงการ · AD-119 เอาเมนูผู้ใช้ออก บทบาทจากเมนูย่อยใน evt-office + ผู้ดูแลโครงการที่หน้าโครงการ · evt-office branch `feat/ad-content-roles` (ยังไม่ push) · `pnpm test` 118 ข้อ | merge/deploy evt-office แล้วสร้างเมนูย่อย 4 เมนูใน Supabase + ให้สิทธิ์กลุ่ม · ใส่ Station API key ใน `apps/web/.env.local` เอง |
 | 2026-11-17 | Claude (กับ Ahanthrik) | AD-120–123 จอในรถช่องเดียว (ภาพ/วิดีโอ) + เวลาแสดงรูป + เก็บไฟล์ local · AD-124 สื่ออยู่ภายใต้ผู้ลงโฆษณา (migration `0006`, คลังสื่อที่ `/advertisers/[id]`) · `pnpm test` 121 ข้อ · build ผ่าน | deploy: รัน migration 0006 แล้วกดดึงข้อมูลโครงการหนึ่งครั้งเพื่อสร้างผู้ลงโฆษณาของโครงการ |
 | 2026-11-18 | Claude (กับ Ahanthrik) | AD-125 API โฆษณาสำหรับแอป StationAnnouncer `GET /api/station/projects/{code}/ads` (migration `0007`: key ต่อโครงการใน `project_settings`) · ออก key ที่หน้าโครงการ · รับสื่อแนวตั้ง 9:16 · หน้าแคมเปญเตือนเมื่อจะไม่ขึ้นจอในรถ · `pnpm test` 128 ข้อ · build ผ่าน | แอป: เพิ่มช่องตั้ง URL/key โฆษณาแยกจาก Station API แล้วปิด mock · deploy: รัน migration 0007 แล้วออก key ที่หน้าโครงการ |
+| 2026-11-18 | Claude (กับ Ahanthrik) | AD-126 key แอป StationAnnouncer = key เดียวฝังในแอปตอน build ใช้ได้ทุกโครงการ (แทน key ต่อโครงการ) · migration `0008` ตาราง `app_api_keys` · ออก/ยกเลิกที่หน้าอุปกรณ์ · `pnpm test` 128 ข้อ | แอป: เพิ่ม `AD_API_BASE_URL`/`AD_API_KEY` ใน local.properties แล้วปิด mock · deploy: รัน migration 0007–0008 แล้วออก key ที่หน้าอุปกรณ์ |

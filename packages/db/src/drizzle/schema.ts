@@ -182,9 +182,6 @@ export const projectSettings = pgTable("project_settings", {
   requireAdApproval: boolean("require_ad_approval").notNull().default(true),
   /** สัดส่วนเวลาใน loop ที่กันไว้ให้คอนเทนต์ของโครงการ (0–100) */
   prSharePercent: smallint("pr_share_percent").notNull().default(30),
-  /** sha256 ของ key ที่แอป StationAnnouncer ใช้ดึงโฆษณาของโครงการ (AD-125) — ตัว key แสดงครั้งเดียวตอนออก */
-  stationKeyHash: text("station_key_hash").unique(),
-  stationKeyIssuedAt: ts("station_key_issued_at"),
   updatedAt: updatedAt(),
 });
 
@@ -318,6 +315,22 @@ export const creatives = pgTable(
 );
 
 // ─── อุปกรณ์ ──────────────────────────────────────────────────────────────
+/**
+ * key ของแอป StationAnnouncer (AD-126) — key เดียวใช้ได้ทุกโครงการ ฝังในแอปตอน build (แอปเลือกโครงการเอง)
+ * อ่านโฆษณาได้อย่างเดียว · มีได้หลายอันพร้อมกัน เพื่อหมุน key โดยไม่ตัดรถที่ยังใช้แอปเวอร์ชันเดิม · ยกเลิกแทนลบ
+ */
+export const appApiKeys = pgTable("app_api_keys", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  /** ชื่อไว้จำ เช่น "StationAnnouncer 2026-11" */
+  label: text("label").notNull(),
+  /** sha256 ของ key — ตัว key แสดงครั้งเดียวตอนออก */
+  keyHash: text("key_hash").notNull().unique(),
+  createdBy: uuid("created_by").references(() => users.id),
+  createdAt: createdAt(),
+  lastUsedAt: ts("last_used_at"),
+  revokedAt: ts("revoked_at"),
+});
+
 export const devices = pgTable(
   "devices",
   {
