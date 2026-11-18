@@ -19,7 +19,6 @@ export default async function DevicesPage() {
     <div>
       <h1 className="text-xl font-bold text-gray-900">{item.label}</h1>
       <p className="mt-0.5 text-sm text-gray-500">{item.desc}</p>
-      <DevicesManager devices={devices} projects={activeProjects} />
       <AppInstalls
         installs={installs}
         projects={activeProjects}
@@ -29,6 +28,7 @@ export default async function DevicesPage() {
           .where(and(eq(schema.routeRefs.active, true), inArray(schema.routeRefs.projectCode, activeProjects.length ? activeProjects.map((p) => p.code) : [""])))
           .orderBy(asc(schema.routeRefs.name))}
       />
+      <DevicesManager devices={devices.filter((d) => d.active)} />
       {user.role === "super_admin" && (
         <AppReleases
           releases={await listAppReleases()}
