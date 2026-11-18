@@ -106,9 +106,13 @@ export const routeStopRefs = pgTable(
 // ─── ผู้ใช้หลังบ้าน (session ของระบบเอง ไม่ใช้ Supabase Auth — แบบ evt-office) ─
 export const users = pgTable("users", {
   id: uuid("id").primaryKey().defaultRandom(),
-  email: text("email").notNull().unique(),
+  /** login แบบบัญชีของระบบเอง (ใช้เมื่อไม่ได้ตั้ง EVT_OFFICE_API_URL เช่น dev/test) */
+  email: text("email").unique(),
+  /** login ด้วยบัญชี evt-office (AD-117) — username ใน portal.evthai.com (ตัวพิมพ์เล็ก) */
+  evtUsername: text("evt_username").unique(),
   displayName: text("display_name").notNull(),
-  passwordHash: text("password_hash").notNull(),
+  /** null = บัญชี evt-office (รหัสผ่านอยู่ที่ evt-office ไม่เก็บที่นี่) */
+  passwordHash: text("password_hash"),
   role: userRole("role").notNull(),
   active: boolean("active").notNull().default(true),
   /** true = ใช้รหัสชั่วคราวอยู่ (สร้างใหม่/รีเซ็ต) — ต้องตั้งรหัสใหม่ก่อนใช้เมนูอื่น */
@@ -186,6 +190,15 @@ export const projectSettings = pgTable("project_settings", {
 export const advertisers = pgTable("advertisers", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
+  /**
+   * ผู้ลงโฆษณาที่แทนโครงการ (AD-124) — เจ้าของสื่อ/แคมเปญคอนเทนต์โครงการ · null = ผู้ลงโฆษณาทั่วไป
+   * สร้างอัตโนมัติเมื่อ sync โครงการ · ผู้ดูแลโครงการเห็นเฉพาะของโครงการตัวเอง
+   */
+  projectCode: text("project_code")
+    .unique()
+    .references(() => projectRefs.projectCode),
+  /** ผู้ลงโฆษณาของ EVT เอง (ประกาศระบบ) — มีได้แถวเดียว */
+  isEvt: boolean("is_evt").notNull().default(false),
   active: boolean("active").notNull().default(true),
   createdAt: createdAt(),
 });
@@ -262,6 +275,8 @@ export const campaignProjectApprovals = pgTable(
 // ─── สื่อ (ไฟล์อยู่ใน R2) / creative ──────────────────────────────────────
 export const mediaAssets = pgTable("media_assets", {
   id: uuid("id").primaryKey().defaultRandom(),
+  /** สื่ออยู่ภายใต้ผู้ลงโฆษณา (AD-124) — null = สื่อเก่าก่อนมีกติกานี้ */
+  advertiserId: uuid("advertiser_id").references(() => advertisers.id),
   r2Key: text("r2_key").notNull().unique(),
   kind: mediaKind("kind").notNull(),
   mime: text("mime").notNull(),
@@ -300,6 +315,22 @@ export const creatives = pgTable(
 );
 
 // ─── อุปกรณ์ ──────────────────────────────────────────────────────────────
+/**
+ * key ของแอป StationAnnouncer (AD-126) — key เดียวใช้ได้ทุกโครงการ ฝังในแอปตอน build (แอปเลือกโครงการเอง)
+ * อ่านโฆษณาได้อย่างเดียว · มีได้หลายอันพร้อมกัน เพื่อหมุน key โดยไม่ตัดรถที่ยังใช้แอปเวอร์ชันเดิม · ยกเลิกแทนลบ
+ */
+export const appApiKeys = pgTable("app_api_keys", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  /** ชื่อไว้จำ เช่น "StationAnnouncer 2026-11" */
+  label: text("label").notNull(),
+  /** sha256 ของ key — ตัว key แสดงครั้งเดียวตอนออก */
+  keyHash: text("key_hash").notNull().unique(),
+  createdBy: uuid("created_by").references(() => users.id),
+  createdAt: createdAt(),
+  lastUsedAt: ts("last_used_at"),
+  revokedAt: ts("revoked_at"),
+});
+
 export const devices = pgTable(
   "devices",
   {

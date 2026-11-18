@@ -12,7 +12,9 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "dotenv -e ../../apps/web/.env.local -- drizzle-kit migrate",
     "db:studio": "dotenv -e ../../apps/web/.env.local -- drizzle-kit studio",
-    "create-admin": "dotenv -e ../../apps/web/.env.local -- tsx scripts/create-admin.ts"
+    "db:setup-supabase": "dotenv -e ../../apps/web/.env.local -- tsx scripts/setup-supabase.ts",
+    "create-admin": "dotenv -e ../../apps/web/.env.local -- tsx scripts/create-admin.ts",
+    "seed:dev": "dotenv -e ../../apps/web/.env.local -- tsx scripts/seed-dev.ts"
   },
   "dependencies": {
     "@evt/ad-shared": "workspace:*",

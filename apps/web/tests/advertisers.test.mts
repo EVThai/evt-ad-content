@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import bcrypt from "bcryptjs";
-import { eq } from "drizzle-orm";
+import { eq, isNull } from "drizzle-orm";
 import { createTestDb, s } from "./helpers/db.mts";
 
 const db = await createTestDb();
@@ -30,8 +30,13 @@ const api = async (path: string, method: string, cookie: string, body?: unknown)
 };
 const sales = await cookieFor("sales@evthai.com");
 
-test("project_admin เข้าไม่ได้", async () => {
-  assert.equal((await api("/api/admin/advertisers", "GET", await cookieFor("pa@evthai.com"))).status, 403);
+test("project_admin เห็นเฉพาะผู้ลงโฆษณาของโครงการตัวเอง · เพิ่ม/แก้ไม่ได้ (AD-124)", async () => {
+  await db.insert(s.advertisers).values({ name: "จุฬา", projectCode: "CU" });
+  const pa = await cookieFor("pa@evthai.com");
+  assert.deepEqual((await api("/api/admin/advertisers", "GET", pa)).body.advertisers.map((a: any) => a.name), ["จุฬา"]);
+  assert.equal((await api("/api/admin/advertisers", "POST", pa, { name: "x" })).status, 403);
+  const [cu] = await db.select().from(s.advertisers).where(eq(s.advertisers.projectCode, "CU"));
+  assert.equal((await api(`/api/admin/advertisers/${cu.id}`, "PATCH", sales, { name: "เปลี่ยน" })).body.error, "managed");
 });
 
 test("เพิ่ม → ตัดช่องว่าง · ชื่อซ้ำ (ไม่สนตัวพิมพ์) → 409 · ชื่อว่าง → 400", async () => {
@@ -43,7 +48,7 @@ test("เพิ่ม → ตัดช่องว่าง · ชื่อซ�
 });
 
 test("แก้ชื่อ / ปิดใช้ · audit", async () => {
-  const [a] = await db.select().from(s.advertisers);
+  const [a] = await db.select().from(s.advertisers).where(isNull(s.advertisers.projectCode));
   assert.equal((await api(`/api/admin/advertisers/${a.id}`, "PATCH", sales, { name: "Acme Thailand" })).status, 200);
   assert.equal((await api(`/api/admin/advertisers/${a.id}`, "PATCH", sales, { active: false })).status, 200);
   const [after] = await db.select().from(s.advertisers).where(eq(s.advertisers.id, a.id));

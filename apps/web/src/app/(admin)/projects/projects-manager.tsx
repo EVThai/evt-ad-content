@@ -3,30 +3,41 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { ProjectSummary } from "@/server/projects";
+import { ProjectAdmins } from "./project-admins";
 
 type Category = { code: string; name: string };
 type Draft = { requireAdApproval: boolean; prSharePercent: number; blockedCategories: string[] };
 
-const btn = "rounded-md border border-slate-300 px-3 py-1 text-sm hover:bg-slate-50 disabled:opacity-60";
+const btn = "rounded-xl border border-gray-300 px-3 py-1 text-sm hover:bg-gray-50 disabled:opacity-60";
 
-export function ProjectsManager({ projects, categories }: { projects: ProjectSummary[]; categories: Category[] }) {
+export function ProjectsManager({ projects, categories, canManageAdmins }: { projects: ProjectSummary[]; categories: Category[]; canManageAdmins: boolean }) {
   if (projects.length === 0)
     return (
-      <p className="mt-6 rounded-md border border-dashed border-slate-300 bg-white p-4 text-sm text-slate-500">
-        ยังไม่มีโครงการ — รอ sync จาก evt-fleet-mangement (AD-006) หรือบัญชีนี้ยังไม่ได้ผูกกับโครงการ
+      <p className="mt-6 rounded-xl border border-dashed border-gray-300 bg-white p-4 text-sm text-gray-500">
+        ยังไม่มีโครงการ — กด &quot;ดึงข้อมูลโครงการ&quot; ด้านบน (ผู้ดูแลระบบ) หรือบัญชีนี้ยังไม่ได้ผูกกับโครงการ
       </p>
     );
   const catName = new Map(categories.map((c) => [c.code, c.name]));
   return (
     <div className="mt-6 space-y-4">
       {projects.map((p) => (
-        <ProjectCard key={p.code} project={p} categories={categories} catName={catName} />
+        <ProjectCard key={p.code} project={p} categories={categories} catName={catName} canManageAdmins={canManageAdmins} />
       ))}
     </div>
   );
 }
 
-function ProjectCard({ project: p, categories, catName }: { project: ProjectSummary; categories: Category[]; catName: Map<string, string> }) {
+function ProjectCard({
+  project: p,
+  categories,
+  catName,
+  canManageAdmins,
+}: {
+  project: ProjectSummary;
+  categories: Category[];
+  catName: Map<string, string>;
+  canManageAdmins: boolean;
+}) {
   const router = useRouter();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -57,14 +68,14 @@ function ProjectCard({ project: p, categories, catName }: { project: ProjectSumm
   }
 
   return (
-    <section className="rounded-lg border border-slate-200 bg-white p-5">
+    <section className="rounded-2xl border border-gray-100 bg-white shadow-sm p-5">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2 className="font-medium">
-            {p.name} <span className="text-sm font-normal text-slate-400">({p.code})</span>
+            {p.name} <span className="text-sm font-normal text-gray-400">({p.code})</span>
           </h2>
           {!p.active && <p className="text-sm text-amber-700">ไม่พบในระบบ fleet รอบ sync ล่าสุด</p>}
-          <p className="mt-1 text-sm text-slate-500">
+          <p className="mt-1 text-sm text-gray-500">
             {p.routes} สาย · {p.stops} ป้าย · {p.devices} อุปกรณ์
           </p>
         </div>
@@ -82,7 +93,7 @@ function ProjectCard({ project: p, categories, catName }: { project: ProjectSumm
       </div>
 
       {draft ? (
-        <form onSubmit={save} className="mt-4 space-y-4 border-t border-slate-100 pt-4">
+        <form onSubmit={save} className="mt-4 space-y-4 border-t border-gray-100 pt-4">
           <label className="flex items-center gap-2 text-sm">
             <input
               type="checkbox"
@@ -101,7 +112,7 @@ function ProjectCard({ project: p, categories, catName }: { project: ProjectSumm
                 required
                 value={draft.prSharePercent}
                 onChange={(e) => setDraft({ ...draft, prSharePercent: Number(e.target.value) })}
-                className="w-24 rounded-md border border-slate-300 px-3 py-2"
+                className="w-24 rounded-xl border border-gray-300 px-3 py-2"
               />
               %
             </span>
@@ -134,7 +145,7 @@ function ProjectCard({ project: p, categories, catName }: { project: ProjectSumm
             </p>
           )}
           <div className="flex gap-2">
-            <button type="submit" disabled={busy} className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-60">
+            <button type="submit" disabled={busy} className="rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-dark disabled:opacity-60">
               {busy ? "กำลังบันทึก…" : "บันทึก"}
             </button>
             <button type="button" className={btn} onClick={() => setDraft(null)}>
@@ -143,21 +154,22 @@ function ProjectCard({ project: p, categories, catName }: { project: ProjectSumm
           </div>
         </form>
       ) : (
-        <dl className="mt-4 grid gap-3 border-t border-slate-100 pt-4 text-sm sm:grid-cols-3">
+        <dl className="mt-4 grid gap-3 border-t border-gray-100 pt-4 text-sm sm:grid-cols-3">
           <div>
-            <dt className="text-slate-500">ต้องอนุมัติโฆษณา</dt>
+            <dt className="text-gray-500">ต้องอนุมัติโฆษณา</dt>
             <dd>{p.requireAdApproval ? "เปิด" : "ปิด"}</dd>
           </div>
           <div>
-            <dt className="text-slate-500">สัดส่วนคอนเทนต์โครงการ</dt>
+            <dt className="text-gray-500">สัดส่วนคอนเทนต์โครงการ</dt>
             <dd>{p.prSharePercent}%</dd>
           </div>
           <div>
-            <dt className="text-slate-500">หมวดที่ห้าม</dt>
+            <dt className="text-gray-500">หมวดที่ห้าม</dt>
             <dd>{p.blockedCategories.map((c) => catName.get(c) ?? c).join(", ") || "ไม่มี"}</dd>
           </div>
         </dl>
       )}
+      <ProjectAdmins code={p.code} admins={p.admins} canManage={canManageAdmins} />
     </section>
   );
 }

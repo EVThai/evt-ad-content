@@ -2,7 +2,9 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import type { DeviceType } from "@evt/ad-shared";
 import type { TargetItem } from "@/server/routes/admin-targets";
+import { DEVICE_TYPE_LABELS } from "../labels";
 
 type Scope = "project" | "route" | "stop" | "device";
 type Options = {
@@ -12,8 +14,8 @@ type Options = {
 };
 
 const SCOPE_LABELS: Record<Scope, string> = { project: "ทั้งโครงการ", route: "สาย", stop: "ป้าย", device: "อุปกรณ์" };
-const input = "mt-1 w-full rounded-md border border-slate-300 px-3 py-2 focus:border-slate-500 focus:outline-none";
-const btn = "rounded-md border border-slate-300 px-3 py-1 text-sm hover:bg-slate-50 disabled:opacity-60";
+const input = "mt-1 w-full rounded-xl border border-gray-300 px-3 py-2 focus:border-brand focus:ring-2 focus:ring-brand focus:outline-none";
+const btn = "rounded-xl border border-gray-300 px-3 py-1 text-sm hover:bg-gray-50 disabled:opacity-60";
 
 export function TargetsEditor({
   campaignId,
@@ -74,20 +76,20 @@ export function TargetsEditor({
       : scope === "stop"
         ? (options?.stops ?? []).map((st) => ({ id: String(st.id), name: st.name }))
         : scope === "device"
-          ? (options?.devices ?? []).map((d) => ({ id: d.id, name: `${d.name} (${d.type === "smart_sign" ? "จอป้าย" : "เสียงตามสาย"})` }))
+          ? (options?.devices ?? []).map((d) => ({ id: d.id, name: `${d.name} (${DEVICE_TYPE_LABELS[d.type as DeviceType] ?? d.type})` }))
           : [];
 
   return (
-    <section className="mt-6 rounded-lg border border-slate-200 bg-white p-5">
+    <section className="mt-6 rounded-2xl border border-gray-100 bg-white shadow-sm p-5">
       <h2 className="font-medium">พื้นที่แสดง</h2>
-      <p className="mt-1 text-sm text-slate-500">
-        ทั้งโครงการ = ทุกอุปกรณ์ในโครงการ · สาย = จอป้ายที่สายนั้นผ่าน · ป้าย = จอที่ป้ายนั้น และเสียงตามสายเล่นเมื่อรถใกล้ป้าย
+      <p className="mt-1 text-sm text-gray-500">
+        ทั้งโครงการ = ทุกอุปกรณ์ในโครงการ · สาย = จอป้ายที่สายนั้นผ่าน · ป้าย = จอที่ป้ายนั้น และจอในรถเล่นเมื่อรถใกล้ป้าย
       </p>
 
       {targets.length === 0 ? (
-        <p className="mt-4 text-sm text-slate-500">ยังไม่ได้เลือกพื้นที่ — แคมเปญจะไม่ขึ้นที่ไหน</p>
+        <p className="mt-4 text-sm text-gray-500">ยังไม่ได้เลือกพื้นที่ — แคมเปญจะไม่ขึ้นที่ไหน</p>
       ) : (
-        <ul className="mt-4 divide-y divide-slate-100">
+        <ul className="mt-4 divide-y divide-gray-100">
           {targets.map((t) => (
             <li key={t.id} className="flex flex-wrap items-center gap-2 py-3 text-sm">
               <span className="w-40 shrink-0 font-medium">{t.projectName}</span>
@@ -104,10 +106,10 @@ export function TargetsEditor({
 
       {!readOnly &&
         (projects.length === 0 ? (
-          <p className="mt-4 text-sm text-slate-500">ไม่มีโครงการที่แคมเปญนี้ลงได้</p>
+          <p className="mt-4 text-sm text-gray-500">ไม่มีโครงการที่แคมเปญนี้ลงได้</p>
         ) : (
           <form
-            className="mt-4 grid gap-4 border-t border-slate-100 pt-4 sm:grid-cols-3"
+            className="mt-4 grid gap-4 border-t border-gray-100 pt-4 sm:grid-cols-3"
             onSubmit={async (e) => {
               e.preventDefault();
               const id = scope === "project" ? null : pick;
@@ -154,7 +156,7 @@ export function TargetsEditor({
               </label>
             )}
             <div className="sm:col-span-3">
-              <button type="submit" disabled={busy} className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-60">
+              <button type="submit" disabled={busy} className="rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-dark disabled:opacity-60">
                 เพิ่มพื้นที่
               </button>
             </div>

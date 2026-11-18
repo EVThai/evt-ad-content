@@ -6,7 +6,7 @@
 
 - มีโครงรีโปครบ: schema 20 ตาราง + migration `packages/db/drizzle/0000_init.sql`, API อุปกรณ์, API อัปโหลดสื่อ, cron, ตรรกะ manifest
 - ผ่าน `pnpm check-types`, `next build` และ `pnpm test` (116 ข้อ, หัวข้อ 6) · CI รันทุก push/PR · migration ถึง `0004`
-- Git: remote `origin` = https://github.com/ahanthrik/evt-ad-content (branch `main`)
+- Git: remote `origin` = https://github.com/ahanthrik/evt-ad-content · ทำงานบน branch `dev` แล้ว merge เข้า `main` · CI ผ่านครั้งแรก 2026-11-17
 - **หลังบ้านเฟส 1 ครบ (AD-101 – AD-115)** + รายงาน PoP (AD-401), สถานะอุปกรณ์ (AD-402), ลบ object R2 (AD-403), ประกาศฉุกเฉินฝั่งหลังบ้าน (AD-207): ผู้ใช้, โครงการ, คลังสื่อ, ผู้ลงโฆษณา, แคมเปญ (ข้อมูล/สื่อ/พื้นที่/workflow), กล่องอนุมัติของโครงการ, อุปกรณ์ + key, ดูตัวอย่าง manifest
 - R2 bucket `evt-ad-media` สร้างแล้ว (AD-004) แต่ยังไม่มี API token → ยังไม่เคยอัปโหลดเข้า R2 จริง
 - **ยังไม่มี:** Supabase/Vercel จริง (AD-003, AD-005, AD-006) · ทดสอบกับ PGlite และ `next dev` + PGlite เท่านั้น
@@ -18,6 +18,7 @@ cd C:\workspaces\evt-ad-content
 pnpm install
 copy apps\web\.env.example apps\web\.env.local   # แก้ค่าให้ครบ (ห้าม commit)
 pnpm db:migrate                                   # ใช้ MIGRATION_DATABASE_URL (Session pooler 5432)
+pnpm --filter @evt/ad-db seed:dev               # บัญชี local: admin / user รหัส P@ssw0rd (ปฏิเสธถ้าเป็น production/Supabase)
 pnpm dev                                          # http://localhost:3010 · API ที่ /api/health
 pnpm check-types
 pnpm test                                         # test ทั้งหมดด้วย PGlite (apps/web/tests/*.test.mts)
@@ -41,6 +42,7 @@ pnpm --filter @evt/ad-db create-admin
 | สเปก manifest + play log (สัญญากับแอป Android) | `packages/shared/src/manifest.ts` |
 | **กฎว่าคอนเทนต์ไหนขึ้นที่ไหน** | `apps/web/src/server/manifest.ts` (`buildManifest`) |
 | API อุปกรณ์ (`/api/device/*`) | `apps/web/src/server/routes/device.ts` |
+| API โฆษณาของแอป StationAnnouncer (`/api/station/*`) | `apps/web/src/server/routes/station.ts` · กฎเลือกโฆษณา `buildStationAds` ใน `server/manifest.ts` |
 | คลังสื่อ (`/api/admin/media/*`) | `apps/web/src/server/routes/admin-media.ts` · หน้า `(admin)/media/` (sha256 + metadata ใน browser) |
 | สเปกไฟล์ (D-5) ใช้ร่วม browser/API | `packages/shared/src/media-spec.ts` (`MEDIA_LIMITS`, `mediaSpecProblems`) |
 | แคมเปญ: กติกาข้อมูล + ใครแก้อะไรได้ | `apps/web/src/server/campaigns.ts` (`KINDS_BY_ROLE`, `canManage`, `EDITABLE_STATUSES`) |
@@ -53,6 +55,7 @@ pnpm --filter @evt/ad-db create-admin
 | งานเบื้องหลัง (`/api/cron/*`) | `apps/web/src/server/jobs.ts` |
 | sync จาก Station API | `apps/web/src/server/station-api.ts` |
 | session หลังบ้าน (API) | `apps/web/src/server/auth.ts` (`requireAdmin`, `loadSessionUser`) |
+| login ด้วยบัญชี EVT Staff Portal (AD-117) | `apps/web/src/server/evt-office.ts` (เรียก `/api/mobile/auth/login`, `/me`, `/logout` ของ evt-office) · โหมดเลือกด้วย `EVT_OFFICE_API_URL` |
 | login / logout / me / เปลี่ยนรหัส | `apps/web/src/server/routes/auth.ts` · หน้า `src/app/login/`, `src/app/account/password/` |
 | จัดการผู้ใช้ | `apps/web/src/server/routes/admin-users.ts` · `server/users.ts` · หน้า `(admin)/users/` · นโยบายรหัส `server/password.ts` |
 | session ในหน้า Next | `apps/web/src/server/page-auth.ts` (`requireUser` — **ทุก page ต้องเรียกเอง**) |
@@ -61,6 +64,8 @@ pnpm --filter @evt/ad-db create-admin
 | audit log | `apps/web/src/server/audit.ts` (`audit()`) |
 | R2 presigned URL / HeadObject | `apps/web/src/server/r2.ts` (route เรียกผ่าน `storage` — test แทนที่ได้) |
 | ทุก route เข้า Hono ที่ | `apps/web/src/app/api/[[...route]]/route.ts` → `src/server/app.ts` |
+
+**ขึ้นระบบจริง:** ทำตาม `docs/DEPLOY.md` (Supabase → R2 → Vercel → evt-office → Station API → cron → ตรวจ → แอป) · ตั้งฐานข้อมูลด้วย `packages/db/scripts/setup-supabase.ts`
 
 ## 4. API ที่มีแล้ว
 
@@ -78,6 +83,10 @@ pnpm --filter @evt/ad-db create-admin
 | GET | `/api/device/media/:id` | `x-device-key` | 302 ไป R2 presigned URL |
 | POST | `/api/device/play-logs` | `x-device-key` | log เป็นชุด (≤ 500) · ส่งซ้ำได้ |
 | PUT | `/api/device/fcm-token` | `x-device-key` | token สำหรับประกาศฉุกเฉิน |
+| GET | `/api/station/projects/:code/ads` | `x-api-key` (key แอป ใช้ได้ทุกโครงการ, AD-126) | โฆษณาจอในรถตามสเปก `StationAnnouncer/docs/ads-api-spec.md` (AD-125) · ส่งเฉพาะแคมเปญอนุมัติแล้ว ยังไม่จบ ลงทั้งโครงการ ไม่ตั้งเวลา/วัน/รอบต่อชั่วโมง |
+| GET | `/api/station/projects/:code/media/:id?v=` | `x-api-key` | 302 ไป R2 · URL คงที่ (แอปใช้ตัดสินโหลดใหม่) · ได้เฉพาะสื่อในรายการ |
+| GET/POST | `/api/admin/app-keys` | session (ผู้ดูแลระบบ) | รายการ / ออก key แอป StationAnnouncer (แสดงครั้งเดียว) · มีได้หลายอันพร้อมกัน |
+| POST | `/api/admin/app-keys/:id/revoke` | session (ผู้ดูแลระบบ) | ยกเลิก key — มีผลทันที |
 | GET | `/api/admin/media` | session (ไม่รวม ad_approver) | รายการสื่อ (project_admin เห็นเฉพาะของตัวเอง) |
 | POST | `/api/admin/media/upload-url` | 〃 | ตรวจสเปก D-5 → สร้างแถว media + presigned PUT |
 | POST | `/api/admin/media/:id/complete` | 〃 | HeadObject ตรวจขนาดใน R2 → บันทึก sha256 → พร้อมใช้ |
@@ -103,10 +112,12 @@ pnpm --filter @evt/ad-db create-admin
 - R2: bucket private เสมอ · ห้ามใช้ `r2.dev` ใน production · bucket `evt-ad-media` อยู่ในบัญชี Cloudflare ส่วนตัว (Ahanthrik@gmail.com) ช่วง dev — ย้ายไปบัญชีองค์กรก่อน production
 - CORS ของ R2: แก้ `infra/r2-cors.json` แล้ว `npx wrangler r2 bucket cors set evt-ad-media --file infra/r2-cors.json` (เพิ่มโดเมน Vercel หลัง AD-005)
 - ทุก route ที่แก้ข้อมูลต้องเรียก `audit()` (ส่ง `tx` ถ้าอยู่ใน transaction) · audit ไม่เก็บ IP / อีเมลที่พิมพ์ (เก็บ sha256) / รหัสผ่าน / key
+- **บทบาท (AD-119):** โหมด evt-office ไม่มีหน้าผู้ใช้ — บทบาทมาจากสิทธิ์ "ดู" เมนูย่อยของกลุ่ม EVT Ad Content ใน portal (`/ad-content/admin` = super_admin, `/approver` = ad_approver, `/project-admin` = project_admin, `/sales` = sales · หลายเมนูเลือกสูงสุด · admin ของ portal = super_admin) อัปเดตทุกครั้งที่ login · โครงการของผู้ดูแลโครงการกำหนดที่หน้าโครงการ (`/api/admin/projects/:code/admins`)
+- **Login (AD-117):** ตั้ง `EVT_OFFICE_API_URL` = ใช้บัญชี EVT Staff Portal (ไม่มีรหัสผ่านในระบบนี้ · ต้องได้สิทธิ์ดูเมนู `/ad-content` ใน portal · admin ของ portal เป็น super_admin อัตโนมัติ · คนอื่นต้องเพิ่ม username ที่ `/users`) · ไม่ตั้ง = บัญชีอีเมลของระบบเอง (dev/test, test ส่วนใหญ่ใช้โหมดนี้)
 - บัญชีที่สร้าง/รีเซ็ตโดย super_admin (และจาก `create-admin`) ใช้รหัสชั่วคราว → API หลังบ้านตอบ 403 `password_change_required` และหน้าเว็บพาไป `/account/password` จนกว่าจะเปลี่ยนรหัส · route ใหม่ที่ต้องใช้ได้ระหว่างนั้นต้องตั้ง `allowMustChangePassword`
 - หน้าใหม่ในหลังบ้าน: วางใน `src/app/(admin)/` → เพิ่มใน `NAV` → เรียก `requireSection(href)` ต้นหน้า (ไม่มีสิทธิ์ = 404)
 
-### 5.1 สิ่งที่แอปบนอุปกรณ์ (evt-station-announcer) ต้องรู้ — สเปกเต็มที่ `packages/shared/src/manifest.ts`
+### 5.1 สิ่งที่แอปบนอุปกรณ์ (StationAnnouncer) ต้องรู้ — สเปกเต็มที่ `packages/shared/src/manifest.ts`
 
 | เรื่อง | รายละเอียด | งานฝั่งแอป |
 |---|---|---|
@@ -138,7 +149,7 @@ Test (`apps/web/tests/`, รันด้วย PGlite + migration จริง �
 | | |
 |---|---|
 | evt-fleet-mangement | ต้นทางโครงการ/สาย/ป้าย + Station API (`docs/api/station-api.md`) |
-| evt-station-announcer | แอปเสียงตามสาย (Kotlin, Compose, Room, Retrofit, TTS, Firebase) — งานเฟส 2 |
+| StationAnnouncer (`C:\workspaces\StationAnnouncer`) | แอปเสียงตามสาย (Kotlin, Compose, Room, Retrofit, TTS, Firebase) — งานเฟส 2 |
 | evt-office | ต้นแบบการ deploy Vercel + Supabase (`docs/VERCEL-SUPABASE.md`) |
 | Claude project "evt-station-announcer" | `claude/ad-platform-stack-recommendation.md` — เหตุผลการเลือก stack |
 
@@ -156,3 +167,15 @@ Test (`apps/web/tests/`, รันด้วย PGlite + migration จริง �
 | 2026-11-17 | Claude (กับ Ahanthrik) | เฟส 1 ครบ: AD-102 โครงการ · AD-105 ผู้ลงโฆษณา · AD-103 คลังสื่อ · AD-104 สเปกไฟล์ · AD-106 แคมเปญ · AD-107 สื่อในแคมเปญ · AD-108 พื้นที่ · AD-109 workflow (migration `0002`) · AD-110 กล่องอนุมัติ · AD-111 อุปกรณ์ · AD-112 ดูตัวอย่าง manifest · `pnpm test` 93 ข้อ + เปิดทุกหน้าบน `next dev` แล้ว 200 | ขอยืนยันการตีความ D-5 (16:9, 1280×720–1920×1080) · ทดสอบอัปโหลด R2 จริงเมื่อมี token · ต่อ AD-403 |
 | 2026-11-17 | Claude (กับ Ahanthrik) | AD-403 purge-media (migration `0003`) · AD-401 รายงาน PoP + CSV · AD-402 สถานะอุปกรณ์ + เตือนหน้าแรก · AD-207 ประกาศฉุกเฉินฝั่งหลังบ้าน + FCM (migration `0004`) · `pnpm test` 110 ข้อ · หัวข้อ 5.1 สรุปสัญญากับแอป | ไม่ได้แตะ evt-station-announcer (มีงานค้างไม่ commit บน branch `feature/provided-by-footer`) · เฟส 4 ต้องตัดสินใจเชิงธุรกิจก่อน |
 | 2026-11-17 | Claude (กับ Ahanthrik) | รีวิวโค้ดทั้งวัน (2 agent) แล้วแก้บั๊กที่ยืนยันได้: open redirect ด้วย `%09` ใน `?next=` · login lockout ถูกข้ามด้วยคำขอพร้อมกัน (ใช้ advisory lock) · โครงการเปิด "ต้องอนุมัติ" ทีหลังแล้วโฆษณาค้าง · สื่อของแคมเปญที่ถูกปฏิเสธถูกลบได้ · rollup ขึ้นกับ timezone ของ session · สร้างซ้ำพร้อมกันตอบ 500 → 409 · `pnpm test` 116 ข้อ | ยังไม่ได้ push (รอคำยืนยัน) · คิวที่เหลือติด infra (AD-003/005/006, token R2) / รีโปแอป / การตัดสินใจเฟส 4 |
+| 2026-11-17 | Claude (กับ Ahanthrik) | push 31 commit → CI บน GitHub ผ่าน · แยก branch `dev` · แอป Android ใช้รีโป `StationAnnouncer` (ไม่ใช่ evt-station-announcer) | งานแอปเฟส 2 เริ่มที่ AD-201 ใน StationAnnouncer |
+| 2026-11-17 | Claude (กับ Ahanthrik) | AD-116 theme ตาม evt-office · AD-006 sync ปรับให้ตรงสเปก StationAnnouncer (ป้ายไม่มีพิกัดไม่ล้มทั้งรอบ) · AD-117 login ด้วยบัญชี EVT Staff Portal (migration `0005`) + branch `feat/ad-content-login` ใน evt-office (ยังไม่ push) · `pnpm test` 127 ข้อ | evt-office: review/merge/deploy branch, รัน seed (เมนู EVT Ad Content), ให้สิทธิ์กลุ่ม, ตั้ง AD_CONTENT_URL · ระบบนี้: ตั้ง EVT_OFFICE_API_URL บน Vercel · ขอ Station API key แยก |
+| 2026-11-17 | Claude (กับ Ahanthrik) | AD-117 ปิดแล้ว: ฝั่ง evt-office merge เข้า main (PR #3) · สร้างเมนู /ad-content ใน Supabase · ทดสอบ login จริงด้วยบัญชี portal ผ่าน (`next dev` ต่อ evt-office-api.vercel.app) | ตอน deploy: ตั้ง `EVT_OFFICE_API_URL` + `AD_CONTENT_URL` · `api.evthai.com` ยังไม่มี DNS |
+| 2026-11-17 | Claude (กับ Ahanthrik) | บัญชี local ตามที่ผู้ใช้กำหนด: `admin` (super_admin) / `user` (sales) รหัส `P@ssw0rd` — `seed:dev` · โหมดบัญชีระบบเอง login ด้วยชื่อผู้ใช้หรืออีเมลได้ | — |
+| 2026-11-17 | Claude (กับ Ahanthrik) | AD-118 ปุ่มดึงข้อมูลโครงการ · AD-119 เอาเมนูผู้ใช้ออก บทบาทจากเมนูย่อยใน evt-office + ผู้ดูแลโครงการที่หน้าโครงการ · evt-office branch `feat/ad-content-roles` (ยังไม่ push) · `pnpm test` 118 ข้อ | merge/deploy evt-office แล้วสร้างเมนูย่อย 4 เมนูใน Supabase + ให้สิทธิ์กลุ่ม · ใส่ Station API key ใน `apps/web/.env.local` เอง |
+| 2026-11-17 | Claude (กับ Ahanthrik) | AD-120–123 จอในรถช่องเดียว (ภาพ/วิดีโอ) + เวลาแสดงรูป + เก็บไฟล์ local · AD-124 สื่ออยู่ภายใต้ผู้ลงโฆษณา (migration `0006`, คลังสื่อที่ `/advertisers/[id]`) · `pnpm test` 121 ข้อ · build ผ่าน | deploy: รัน migration 0006 แล้วกดดึงข้อมูลโครงการหนึ่งครั้งเพื่อสร้างผู้ลงโฆษณาของโครงการ |
+| 2026-11-18 | Claude (กับ Ahanthrik) | AD-125 API โฆษณาสำหรับแอป StationAnnouncer `GET /api/station/projects/{code}/ads` (migration `0007`: key ต่อโครงการใน `project_settings`) · ออก key ที่หน้าโครงการ · รับสื่อแนวตั้ง 9:16 · หน้าแคมเปญเตือนเมื่อจะไม่ขึ้นจอในรถ · `pnpm test` 128 ข้อ · build ผ่าน | แอป: เพิ่มช่องตั้ง URL/key โฆษณาแยกจาก Station API แล้วปิด mock · deploy: รัน migration 0007 แล้วออก key ที่หน้าโครงการ |
+| 2026-11-18 | Claude (กับ Ahanthrik) | AD-126 key แอป StationAnnouncer = key เดียวฝังในแอปตอน build ใช้ได้ทุกโครงการ (แทน key ต่อโครงการ) · migration `0008` ตาราง `app_api_keys` · ออก/ยกเลิกที่หน้าอุปกรณ์ · `pnpm test` 128 ข้อ | แอป: เพิ่ม `AD_API_BASE_URL`/`AD_API_KEY` ใน local.properties แล้วปิด mock · deploy: รัน migration 0007–0008 แล้วออก key ที่หน้าอุปกรณ์ |
+| 2026-11-18 | Claude (กับ Ahanthrik) | evt-office: push `feat/ad-content-roles` (เมนูย่อยบทบาท AD-119) เข้า `dev` + เปิด PR #4 เข้า `main` (https://github.com/ahanthrik/evt-office/pull/4) | review/merge PR #4 → deploy evt-office → สร้างเมนูย่อย 4 เมนูใน Supabase + ให้สิทธิ์กลุ่ม |
+| 2026-11-18 | Claude (กับ Ahanthrik) | evt-office PR #4 (เมนูบทบาท) merge แล้ว → Vercel deploy evt-office + evt-office-api สำเร็จ · StationAnnouncer: แยก URL/key โฆษณา (`AD_API_BASE_URL`/`AD_API_KEY`) เปิด PR #1 (https://github.com/ahanthrik/StationAnnouncer/pull/1) · debug+unit test ผ่าน, release ขาด key = build ไม่ผ่าน | evt-office: สร้างเมนูย่อย 4 เมนูใน Supabase + ให้สิทธิ์กลุ่ม · แอป: merge PR #1 แล้วทดสอบบนเครื่องจริง (ต้องใช้ HTTPS — แอปไม่ยอม http) |
+| 2026-11-18 | Claude (กับ Ahanthrik) | StationAnnouncer PR #1 merge เข้า main แล้ว — แอปใช้ URL/key โฆษณาแยก | ใส่ `AD_API_BASE_URL`/`AD_API_KEY` + `USE_MOCK_ADS=false` ใน local.properties หลัง deploy เว็บ แล้วทดสอบบนเครื่องจริง |
+| 2026-11-18 | Claude (กับ Ahanthrik) | เตรียมขึ้นระบบ: `docs/DEPLOY.md` (ขั้นตอนครบ + checklist ตรวจหลังขึ้น) · `scripts/setup-supabase.ts` ตั้งฐานข้อมูลคำสั่งเดียว รันซ้ำได้ (ทดสอบกับฐานข้อมูลเปล่า: migration 9 ไฟล์ + evt_app + หมวด 10) · `connectionOptions` ใช้ร่วมกันระหว่างแอปกับสคริปต์ · `pnpm test` 128 ข้อ | ตัดสินใจบัญชี Vercel/Supabase แล้วทำตาม DEPLOY.md ข้อ 1–8 |

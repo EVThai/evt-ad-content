@@ -2,14 +2,14 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { CHANNEL_MEDIA_KINDS, CHANNELS, type Channel, type MediaKind } from "@evt/ad-shared";
+import { ACTIVE_CHANNELS, CHANNEL_MEDIA_KINDS, type ActiveChannel, type MediaKind } from "@evt/ad-shared";
 import type { CreativeItem } from "@/server/routes/admin-creatives";
 import { CHANNEL_LABELS } from "../labels";
 
 type MediaOption = { id: string; kind: MediaKind; originalName: string };
 
-const input = "mt-1 w-full rounded-md border border-slate-300 px-3 py-2 focus:border-slate-500 focus:outline-none";
-const btn = "rounded-md border border-slate-300 px-3 py-1 text-sm hover:bg-slate-50 disabled:opacity-60";
+const input = "mt-1 w-full rounded-xl border border-gray-300 px-3 py-2 focus:border-brand focus:ring-2 focus:ring-brand focus:outline-none";
+const btn = "rounded-xl border border-gray-300 px-3 py-1 text-sm hover:bg-gray-50 disabled:opacity-60";
 
 export function CreativesEditor({
   campaignId,
@@ -23,7 +23,7 @@ export function CreativesEditor({
   readOnly: boolean;
 }) {
   const router = useRouter();
-  const [channel, setChannel] = useState<Channel>("smart_sign");
+  const [channel, setChannel] = useState<ActiveChannel>("smart_sign");
   const [mediaId, setMediaId] = useState("");
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -51,16 +51,16 @@ export function CreativesEditor({
   }
 
   return (
-    <section className="mt-6 rounded-lg border border-slate-200 bg-white p-5">
+    <section className="mt-6 rounded-2xl border border-gray-100 bg-white shadow-sm p-5">
       <h2 className="font-medium">สื่อที่เล่น</h2>
-      <p className="mt-1 text-sm text-slate-500">อุปกรณ์จะได้เฉพาะชิ้นที่ตรงกับช่องทางของมัน · ไม่มีชิ้นไหนเลย = แคมเปญไม่ขึ้นที่ไหน</p>
+      <p className="mt-1 text-sm text-gray-500">อุปกรณ์จะได้เฉพาะชิ้นที่ตรงกับช่องทางของมัน · ไม่มีชิ้นไหนเลย = แคมเปญไม่ขึ้นที่ไหน</p>
 
       {creatives.length === 0 ? (
-        <p className="mt-4 text-sm text-slate-500">ยังไม่มีสื่อ</p>
+        <p className="mt-4 text-sm text-gray-500">ยังไม่มีสื่อ</p>
       ) : (
-        <ul className="mt-4 divide-y divide-slate-100">
+        <ul className="mt-4 divide-y divide-gray-100">
           {creatives.map((c) => (
-            <li key={c.id} className={`flex flex-wrap items-center gap-2 py-3 text-sm ${c.active ? "" : "text-slate-400"}`}>
+            <li key={c.id} className={`flex flex-wrap items-center gap-2 py-3 text-sm ${c.active ? "" : "text-gray-400"}`}>
               <span className="w-40 shrink-0 font-medium">{CHANNEL_LABELS[c.channel]}</span>
               <span className="min-w-0 flex-1 truncate">
                 {c.media ? c.media.originalName : ""}
@@ -85,7 +85,7 @@ export function CreativesEditor({
 
       {!readOnly && (
         <form
-          className="mt-4 grid gap-4 border-t border-slate-100 pt-4 sm:grid-cols-2"
+          className="mt-4 grid gap-4 border-t border-gray-100 pt-4 sm:grid-cols-2"
           onSubmit={async (e) => {
             e.preventDefault();
             if (await call(base, "POST", { channel, mediaId: mediaId || null, text: text || null, lang: text ? "th" : null })) {
@@ -99,12 +99,12 @@ export function CreativesEditor({
             <select
               value={channel}
               onChange={(e) => {
-                setChannel(e.target.value as Channel);
+                setChannel(e.target.value as ActiveChannel);
                 setMediaId("");
               }}
               className={input}
             >
-              {CHANNELS.map((ch) => (
+              {ACTIVE_CHANNELS.map((ch) => (
                 <option key={ch} value={ch}>
                   {CHANNEL_LABELS[ch]}
                 </option>
@@ -113,24 +113,22 @@ export function CreativesEditor({
           </label>
           <label className="block">
             <span className="text-sm font-medium">สื่อจากคลัง</span>
-            <select value={mediaId} onChange={(e) => setMediaId(e.target.value)} required={channel === "announcer_audio"} className={input}>
-              <option value="">{channel === "announcer_audio" ? "— เลือกไฟล์เสียง —" : "— ไม่มี (ข้อความอย่างเดียว) —"}</option>
+            <select value={mediaId} onChange={(e) => setMediaId(e.target.value)} className={input}>
+              <option value="">— ไม่มี (ข้อความอย่างเดียว) —</option>
               {usable.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.originalName}
                 </option>
               ))}
             </select>
-            {usable.length === 0 && <span className="mt-1 block text-xs text-slate-500">ยังไม่มีสื่อชนิดที่ใช้ได้ — อัปโหลดที่เมนูคลังสื่อ</span>}
+            {usable.length === 0 && <span className="mt-1 block text-xs text-gray-500">ยังไม่มีสื่อชนิดที่ใช้ได้ — อัปโหลดที่เมนูคลังสื่อ</span>}
           </label>
-          {channel !== "announcer_audio" && (
-            <label className="block sm:col-span-2">
-              <span className="text-sm font-medium">ข้อความวิ่ง (ไม่บังคับ)</span>
-              <input maxLength={500} value={text} onChange={(e) => setText(e.target.value)} className={input} />
-            </label>
-          )}
+          <label className="block sm:col-span-2">
+            <span className="text-sm font-medium">ข้อความวิ่ง (ไม่บังคับ)</span>
+            <input maxLength={500} value={text} onChange={(e) => setText(e.target.value)} className={input} />
+          </label>
           <div className="sm:col-span-2">
-            <button type="submit" disabled={busy} className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-60">
+            <button type="submit" disabled={busy} className="rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-dark disabled:opacity-60">
               เพิ่มสื่อ
             </button>
           </div>

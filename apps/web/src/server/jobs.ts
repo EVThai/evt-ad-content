@@ -1,6 +1,7 @@
 // งานเบื้องหลัง — เรียกผ่าน /api/cron/<job> (Vercel Cron หรือ pg_cron + pg_net)
 import { and, eq, inArray, isNull, lt, notInArray, or, sql } from "drizzle-orm";
 import { getDb, schema as s } from "@evt/ad-db";
+import { ensureProjectAdvertiser } from "./advertisers";
 import { mediaInUse } from "./manifest";
 import { storage } from "./r2";
 import { stationApi } from "./station-api";
@@ -10,7 +11,7 @@ export async function syncRefs() {
   const db = getDb();
   const projects = await stationApi.projects();
   const now = new Date();
-  const detail: Record<string, { routes: number; stops: number }> = {};
+  const detail: Record<string, { routes: number; stops: number; skippedNoLocation: number }> = {};
 
   // ดึงทุกโครงการก่อน — ถ้า API ล่มกลางทาง จะไม่เขียนอะไรเลย
   const perProject = await Promise.all(projects.map(async (p) => ({ p, routes: await stationApi.routeStops(p.project_code) })));
@@ -22,6 +23,8 @@ export async function syncRefs() {
         .insert(s.projectRefs)
         .values({ projectCode: p.project_code, name: p.project_name, active: true, syncedAt: now })
         .onConflictDoUpdate({ target: s.projectRefs.projectCode, set: { name: p.project_name, active: true, syncedAt: now } });
+      // ผู้ลงโฆษณาของโครงการ (เจ้าของสื่อ/คอนเทนต์โครงการ — AD-124)
+      await ensureProjectAdvertiser(tx, p.project_code, p.project_name);
     }
     if (codes.length) await tx.update(s.projectRefs).set({ active: false }).where(notInArray(s.projectRefs.projectCode, codes));
 
@@ -29,6 +32,7 @@ export async function syncRefs() {
     const seenStops: number[] = [];
     for (const { p, routes } of perProject) {
       const stopIds = new Set<number>();
+      const noLocation = new Set<number>();
       for (const r of routes) {
         seenRoutes.push(r.route_id);
         await tx
@@ -39,7 +43,12 @@ export async function syncRefs() {
             set: { projectCode: p.project_code, name: r.route_name, color: r.route_color ?? null, active: true, syncedAt: now },
           });
         for (const st of r.stops) {
-          if (stopIds.has(st.stop_id)) continue;
+          if (stopIds.has(st.stop_id) || noLocation.has(st.stop_id)) continue;
+          // ป้ายที่ยังไม่มีพิกัดใน fleet — ข้าม (stop_refs ต้องมีพิกัดไว้ทำ geofence) รอบหน้ามีพิกัดแล้วจะเข้ามาเอง
+          if (!st.location) {
+            noLocation.add(st.stop_id);
+            continue;
+          }
           stopIds.add(st.stop_id);
           seenStops.push(st.stop_id);
           const [lon, lat] = st.location.coordinates;
@@ -50,10 +59,12 @@ export async function syncRefs() {
       const routeIds = routes.map((r) => r.route_id);
       if (routeIds.length) {
         await tx.delete(s.routeStopRefs).where(inArray(s.routeStopRefs.routeId, routeIds));
-        const rows = routes.flatMap((r) => r.stops.map((st) => ({ routeId: r.route_id, stopId: st.stop_id, sequence: st.sequence })));
+        const rows = routes.flatMap((r) =>
+          r.stops.filter((st) => stopIds.has(st.stop_id)).map((st) => ({ routeId: r.route_id, stopId: st.stop_id, sequence: st.sequence })),
+        );
         if (rows.length) await tx.insert(s.routeStopRefs).values(rows).onConflictDoNothing();
       }
-      detail[p.project_code] = { routes: routes.length, stops: stopIds.size };
+      detail[p.project_code] = { routes: routes.length, stops: stopIds.size, skippedNoLocation: noLocation.size };
     }
     if (seenRoutes.length) await tx.update(s.routeRefs).set({ active: false }).where(notInArray(s.routeRefs.routeId, seenRoutes));
     if (seenStops.length) await tx.update(s.stopRefs).set({ active: false }).where(notInArray(s.stopRefs.stopId, seenStops));

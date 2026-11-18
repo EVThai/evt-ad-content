@@ -26,6 +26,15 @@ const login = (email: string, password: string) =>
 const cookieOf = (res: Response) => res.headers.get("set-cookie")?.split(";")[0] ?? "";
 const me = (cookie?: string) => app.request("/api/auth/me", { headers: cookie ? { cookie } : {} });
 
+test("โหมดบัญชีระบบเอง: login ด้วยชื่อผู้ใช้ (บัญชี dev admin) ได้ · ไม่สนตัวพิมพ์", async () => {
+  await db.insert(s.users).values({ evtUsername: "admin", displayName: "Admin (dev)", passwordHash: await bcrypt.hash("P@ssw0rd", 10), role: "super_admin" });
+  const res = await app.request("/api/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "Admin", password: "P@ssw0rd" }) });
+  assert.equal(res.status, 200);
+  assert.equal((await me(cookieOf(res))).status, 200);
+  const bad = await app.request("/api/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "admin", password: "wrong" }) });
+  assert.equal(bad.status, 401);
+});
+
 test("ไม่มี cookie → /me 401", async () => {
   assert.equal((await me()).status, 401);
 });

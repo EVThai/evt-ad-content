@@ -23,7 +23,7 @@ export const sessionCookieOptions = (maxAgeSec: number) => ({
 export type SessionUser = {
   id: string;
   displayName: string;
-  email: string;
+  email: string | null;
   role: UserRole;
   /** project_admin: โครงการที่ดูแล · role อื่น: null = ทุกโครงการ */
   projectCodes: string[] | null;

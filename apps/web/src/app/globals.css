@@ -1,9 +1,31 @@
 @import "tailwindcss";
 
+/* theme ตาม evt-office (EVT Staff Portal) — ใช้เป็น class เช่น bg-brand, hover:bg-brand-dark, bg-brand-deep, ring-brand */
+@theme {
+  --color-brand: #00652e;
+  --color-brand-dark: #005022;
+  --color-brand-deep: #003f1d;
+  --color-brand-light: #00b35f;
+}
+
 :root {
   color-scheme: light;
+  --background: #f3f4f6;
+  --foreground: #171717;
 }
 
 body {
-  font-family: "Sarabun", "Noto Sans Thai", system-ui, sans-serif;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-montserrat), sans-serif; /* Montserrat : English default */
+}
+
+/* ภาษาไทย → IBM Plex Sans Thai (เหมือน evt-office) */
+:lang(th) {
+  font-family: var(--font-ibm-plex-thai), sans-serif;
+}
+
+html,
+body {
+  overflow-x: hidden;
 }

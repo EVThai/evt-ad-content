@@ -39,8 +39,8 @@ export default async function Home() {
 
   return (
     <div>
-      <h1 className="text-2xl font-semibold">สวัสดี {user.displayName}</h1>
-      <p className="mt-1 text-slate-600">ระบบบริหารโฆษณาและคอนเทนต์สำหรับโครงการเดินรถ</p>
+      <h1 className="text-xl font-bold text-gray-900">สวัสดี {user.displayName}</h1>
+      <p className="mt-0.5 text-sm text-gray-500">ระบบบริหารโฆษณาและคอนเทนต์สำหรับโครงการเดินรถ</p>
       {alerts.length > 0 && (
         <div className="mt-6 flex flex-wrap gap-3">
           {alerts.map((a) => (
@@ -52,9 +52,9 @@ export default async function Home() {
       )}
       <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {navFor(user.role).map((s) => (
-          <Link key={s.href} href={s.href} className="rounded-lg border border-slate-200 bg-white p-5 hover:border-slate-400">
+          <Link key={s.href} href={s.href} className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm transition hover:border-brand hover:shadow-md">
             <h2 className="font-medium">{s.label}</h2>
-            <p className="mt-1 text-sm text-slate-600">{s.desc}</p>
+            <p className="mt-1 text-sm text-gray-600">{s.desc}</p>
           </Link>
         ))}
       </div>

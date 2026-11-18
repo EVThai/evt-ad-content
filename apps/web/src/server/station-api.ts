@@ -17,7 +17,8 @@ const routeStopsSchema = z.object({
           sequence: z.number().int(),
           stop_id: z.number().int(),
           stop_name: z.string(),
-          location: z.object({ coordinates: z.tuple([z.number(), z.number()]) }),
+          // แอป StationAnnouncer รับ location เป็น null ได้ — ตรงกันเพื่อไม่ให้ป้ายเดียวทำ sync ทั้งรอบล้ม
+          location: z.object({ coordinates: z.tuple([z.number(), z.number()]) }).nullable().optional(),
           display_name_th: z.string().nullable().optional(),
           display_name_en: z.string().nullable().optional(),
         }),

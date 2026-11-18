@@ -19,7 +19,7 @@ const users = await db
   .values(["super_admin", "sales", "ad_approver", "project_admin"].map((role) => ({ email: `${role}@evthai.com`, displayName: role, passwordHash: hash, role: role as any })))
   .returning();
 await db.insert(s.userProjects).values({ userId: users[3].id, projectCode: "CU" });
-const [m] = await db.insert(s.mediaAssets).values({ r2Key: "ad.mp4", kind: "video", mime: "video/mp4", originalName: "ad.mp4", bytes: 1, sha256: "a".repeat(64), uploadedBy: users[1].id }).returning();
+const [m] = await db.insert(s.mediaAssets).values({ r2Key: "ad.mp4", kind: "video", mime: "video/mp4", originalName: "ad.mp4", bytes: 1, sha256: "a".repeat(64), uploadedBy: users[1].id, advertiserId: adv.id }).returning();
 const [signCU] = await db.insert(s.devices).values({ code: "S-CU", type: "smart_sign", projectCode: "CU", keyHash: "a" }).returning();
 
 const cookieFor = async (role: string) =>

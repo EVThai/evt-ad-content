@@ -4,13 +4,20 @@
 export const DEVICE_TYPES = ["announcer", "smart_sign"] as const;
 export type DeviceType = (typeof DEVICE_TYPES)[number];
 
-/** ช่องทางที่ creative ถูกทำมาให้ (หนึ่งแคมเปญมีได้หลายช่องทาง) */
+/**
+ * ช่องทางที่ creative ถูกทำมาให้ (หนึ่งแคมเปญมีได้หลายช่องทาง) — ตรงกับ enum ใน DB
+ * announcer_audio เลิกใช้แล้ว (AD-122: จอในรถมีช่องทางเดียวคือภาพ/วิดีโอ) แต่คงไว้เพราะ Postgres ลบค่า enum ไม่ได้
+ */
 export const CHANNELS = ["announcer_audio", "announcer_screen", "smart_sign"] as const;
 export type Channel = (typeof CHANNELS)[number];
 
+/** ช่องทางที่สร้าง creative ใหม่ได้ */
+export const ACTIVE_CHANNELS = ["announcer_screen", "smart_sign"] as const satisfies readonly Channel[];
+export type ActiveChannel = (typeof ACTIVE_CHANNELS)[number];
+
 /** ช่องทางที่อุปกรณ์แต่ละประเภทเล่นได้ */
 export const DEVICE_CHANNELS: Record<DeviceType, readonly Channel[]> = {
-  announcer: ["announcer_audio", "announcer_screen"],
+  announcer: ["announcer_screen"],
   smart_sign: ["smart_sign"],
 };
 
@@ -29,12 +36,13 @@ export type CampaignStatus = (typeof CAMPAIGN_STATUSES)[number];
 export const APPROVAL_STATUSES = ["pending", "approved", "rejected"] as const;
 export type ApprovalStatus = (typeof APPROVAL_STATUSES)[number];
 
+/** audio = ไฟล์เสียงล้วน เลิกใช้แล้ว (AD-122) — คงไว้เพราะเป็นค่า enum ใน DB */
 export const MEDIA_KINDS = ["video", "image", "audio"] as const;
 export type MediaKind = (typeof MEDIA_KINDS)[number];
 
 /** ชนิดสื่อที่ใช้กับแต่ละช่องทางได้ (creative ที่ไม่มีสื่อ = ข้อความวิ่งอย่างเดียว ใช้ได้เฉพาะช่องทางที่มีจอ) */
 export const CHANNEL_MEDIA_KINDS: Record<Channel, readonly MediaKind[]> = {
-  announcer_audio: ["audio"],
+  announcer_audio: [],
   announcer_screen: ["video", "image"],
   smart_sign: ["video", "image"],
 };

@@ -13,6 +13,7 @@ export const manifestMediaSchema = z.object({
   mime: z.string(),
   bytes: z.number().int().nonnegative(),
   sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  /** วิดีโอ = ความยาวไฟล์ · ภาพ = เวลาแสดงที่กำหนดในหลังบ้าน (AD-123) · null = ไม่ทราบ */
   durationMs: z.number().int().nonnegative().nullable(),
   /** ปรับระดับเสียงตอนเล่น (dB) ให้ทุกไฟล์ดังเท่ากัน — null = ไม่ปรับ */
   gainDb: z.number().nullable(),

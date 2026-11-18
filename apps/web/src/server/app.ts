@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import { getDb } from "@evt/ad-db";
 import { adminAdvertiserRoutes } from "./routes/admin-advertisers";
+import { adminAppKeyRoutes } from "./routes/admin-app-keys";
 import { adminApprovalRoutes } from "./routes/admin-approvals";
 import { adminCampaignRoutes } from "./routes/admin-campaigns";
 import { adminCreativeRoutes } from "./routes/admin-creatives";
@@ -12,10 +13,11 @@ import { adminTargetRoutes } from "./routes/admin-targets";
 import { adminMediaRoutes } from "./routes/admin-media";
 import { adminProjectRoutes } from "./routes/admin-projects";
 import { adminReportRoutes } from "./routes/admin-reports";
-import { adminUserRoutes } from "./routes/admin-users";
 import { authRoutes } from "./routes/auth";
+import { devStorageRoutes } from "./dev-storage";
 import { cronRoutes } from "./routes/cron";
 import { deviceRoutes } from "./routes/device";
+import { stationRoutes } from "./routes/station";
 
 export const app = new Hono()
   .basePath("/api")
@@ -36,7 +38,9 @@ export const app = new Hono()
   })
   .route("/auth", authRoutes)
   .route("/device", deviceRoutes)
+  .route("/station", stationRoutes)
   .route("/admin/advertisers", adminAdvertiserRoutes)
+  .route("/admin/app-keys", adminAppKeyRoutes)
   .route("/admin/approvals", adminApprovalRoutes)
   .route("/admin/campaigns", adminCampaignRoutes)
   .route("/admin/campaigns", adminCreativeRoutes)
@@ -46,7 +50,7 @@ export const app = new Hono()
   .route("/admin/media", adminMediaRoutes)
   .route("/admin/projects", adminProjectRoutes)
   .route("/admin/reports", adminReportRoutes)
-  .route("/admin/users", adminUserRoutes)
-  .route("/cron", cronRoutes);
+  .route("/cron", cronRoutes)
+  .route("/dev-storage", devStorageRoutes);
 
 export type AppType = typeof app;

@@ -4,19 +4,20 @@
 // ไฟล์ไม่ผ่านเซิร์ฟเวอร์ของเรา (Vercel รับ body ได้ราว 4.5 MB)
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import { MEDIA_SPEC, mediaSpecProblems, type MEDIA_LIMITS, type MediaKind, type MediaMeta as Meta } from "@evt/ad-shared";
+import { MEDIA_SPEC, mediaSpecProblems, type MEDIA_LIMITS, type MediaKind, type MediaMeta as Meta, type UploadKind } from "@evt/ad-shared";
+import { FaCloudUploadAlt, FaUpload } from "react-icons/fa";
 import type { MediaListItem } from "@/server/routes/admin-media";
 
 type Limits = typeof MEDIA_LIMITS;
 
 const KIND_LABELS: Record<MediaKind, string> = { video: "วิดีโอ", image: "ภาพ", audio: "เสียง" };
-const btn = "rounded-md border border-slate-300 px-3 py-1 text-sm hover:bg-slate-50 disabled:opacity-60";
+const btn = "rounded-xl border border-gray-300 px-3 py-1 text-sm hover:bg-gray-50 disabled:opacity-60";
 
 const formatBytes = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 const formatDuration = (ms: number | null) => (ms == null ? "" : `${(ms / 1000).toFixed(1)} s`);
 
-function kindOf(mime: string, limits: Limits): MediaKind | null {
-  for (const k of Object.keys(limits) as MediaKind[]) if ((limits[k].mimes as readonly string[]).includes(mime)) return k;
+function kindOf(mime: string, limits: Limits): UploadKind | null {
+  for (const k of Object.keys(limits) as UploadKind[]) if ((limits[k].mimes as readonly string[]).includes(mime)) return k;
   return null;
 }
 
@@ -78,9 +79,11 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
   return data;
 }
 
-export function MediaManager({ media, limits }: { media: MediaListItem[]; limits: Limits }) {
+/** คลังสื่อของผู้ลงโฆษณาหนึ่งราย (AD-124) — อัปโหลดเข้าเจ้าของรายนี้ */
+export function MediaManager({ advertiserId, media, limits }: { advertiserId: string; media: MediaListItem[]; limits: Limits }) {
   const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -94,6 +97,8 @@ export function MediaManager({ media, limits }: { media: MediaListItem[]; limits
     try {
       setStatus("กำลังอ่านไฟล์…");
       const meta = await readMeta(file, kind);
+      // ภาพไม่มีความยาวในตัว — เริ่มที่ 10 วินาที แล้วแก้ได้ในรายการ (AD-123)
+      if (kind === "image") meta.durationMs = MEDIA_SPEC.defaultImageDisplayMs;
       // ตรวจสเปก (D-5) ก่อนเสียเวลาคำนวณ sha256/อัปโหลด — API ตรวจซ้ำอีกชั้น
       const problems = mediaSpecProblems(kind, meta);
       if (problems.length) throw new Error(problems.join(" · "));
@@ -101,6 +106,7 @@ export function MediaManager({ media, limits }: { media: MediaListItem[]; limits
       const sha256 = await sha256Hex(file);
       setStatus("กำลังขอสิทธิ์อัปโหลด…");
       const up = await postJson<{ mediaId: string; uploadUrl: string; headers: Record<string, string> }>("/api/admin/media/upload-url", {
+        advertiserId,
         kind,
         mime: file.type,
         bytes: file.size,
@@ -120,6 +126,25 @@ export function MediaManager({ media, limits }: { media: MediaListItem[]; limits
     setBusy(false);
   }
 
+  /** บันทึกเวลาแสดงภาพเมื่อออกจากช่อง — ค่าเดิมไม่ยิง · ผิดช่วง = คืนค่าเดิม */
+  async function saveDisplay(m: MediaListItem, sec: number, el: HTMLInputElement) {
+    const before = (m.durationMs ?? MEDIA_SPEC.defaultImageDisplayMs) / 1000;
+    if (sec === before) return;
+    setError(null);
+    const res = await fetch(`/api/admin/media/${m.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ displayMs: Math.round(sec * 1000) }),
+    });
+    if (!res.ok) {
+      el.value = String(before);
+      setError(((await res.json().catch(() => ({}))) as { message?: string }).message ?? "บันทึกไม่สำเร็จ");
+      return;
+    }
+    setStatus(`บันทึกเวลาแสดง ${m.originalName} = ${sec} วินาที`);
+    router.refresh();
+  }
+
   async function remove(m: MediaListItem) {
     if (!confirm(`ลบ ${m.originalName}?`)) return;
     setError(null);
@@ -137,10 +162,23 @@ export function MediaManager({ media, limits }: { media: MediaListItem[]; limits
 
   return (
     <div className="mt-6 space-y-4">
-      <div className="rounded-lg border border-slate-200 bg-white p-5">
-        <label className="block text-sm font-medium" htmlFor="media-file">
-          อัปโหลดไฟล์
-        </label>
+      {/* กล่องอัปโหลด: กดปุ่มเลือกไฟล์ หรือลากไฟล์มาวาง */}
+      <div
+        onDragOver={(e) => {
+          e.preventDefault();
+          if (!busy) setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDragging(false);
+          const file = e.dataTransfer.files?.[0];
+          if (file && !busy) upload(file);
+        }}
+        className={`rounded-2xl border-2 border-dashed bg-white p-6 text-center shadow-sm transition ${
+          dragging ? "border-brand bg-green-50" : "border-gray-200"
+        }`}
+      >
         <input
           id="media-file"
           ref={fileRef}
@@ -148,17 +186,28 @@ export function MediaManager({ media, limits }: { media: MediaListItem[]; limits
           accept={accept}
           disabled={busy}
           onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])}
-          className="mt-2 block w-full text-sm"
+          className="sr-only"
         />
-        <p className="mt-2 text-xs text-slate-500">
-          {(Object.keys(limits) as MediaKind[]).map((k) => `${KIND_LABELS[k]} ≤ ${formatBytes(limits[k].maxBytes)}`).join(" · ")}
+        <FaCloudUploadAlt size={36} className="mx-auto text-brand" />
+        <label
+          htmlFor="media-file"
+          className={`mt-3 inline-flex cursor-pointer items-center gap-2 rounded-xl bg-brand px-6 py-3 font-semibold text-white shadow-sm transition hover:bg-brand-dark ${
+            busy ? "pointer-events-none opacity-60" : ""
+          }`}
+        >
+          <FaUpload size={14} />
+          {busy ? "กำลังอัปโหลด…" : "เลือกไฟล์อัปโหลด"}
+        </label>
+        <p className="mt-2 text-sm text-gray-500">หรือลากไฟล์มาวางที่นี่</p>
+        <p className="mt-3 text-xs text-gray-500">
+          {(Object.keys(limits) as UploadKind[]).map((k) => `${KIND_LABELS[k]} ≤ ${formatBytes(limits[k].maxBytes)}`).join(" · ")}
         </p>
-        <p className="mt-1 text-xs text-slate-500">
-          วิดีโอ/เสียงยาวไม่เกิน {MEDIA_SPEC.maxDurationMs / 1000} วินาที · วิดีโอ/ภาพแนวนอน 16:9 ระหว่าง {MEDIA_SPEC.minWidth}×
-          {Math.round((MEDIA_SPEC.minWidth * MEDIA_SPEC.screen.height) / MEDIA_SPEC.screen.width)} ถึง {MEDIA_SPEC.screen.width}×{MEDIA_SPEC.screen.height} · วิดีโอ H.264
+        <p className="mt-1 text-xs text-gray-500">
+          วิดีโอยาวไม่เกิน {MEDIA_SPEC.maxDurationMs / 1000} วินาที · วิดีโอ/ภาพแนวนอน 16:9 (จอป้าย) หรือแนวตั้ง 9:16 (จอในรถ) ด้านยาว{" "}
+          {MEDIA_SPEC.minWidth}–{MEDIA_SPEC.screen.width} px · วิดีโอ H.264
         </p>
         {status && (
-          <p role="status" className="mt-2 text-sm text-slate-700">
+          <p role="status" className="mt-2 text-sm text-gray-700">
             {status}
           </p>
         )}
@@ -170,11 +219,11 @@ export function MediaManager({ media, limits }: { media: MediaListItem[]; limits
       </div>
 
       {media.length === 0 ? (
-        <p className="text-sm text-slate-500">ยังไม่มีสื่อ</p>
+        <p className="text-sm text-gray-500">ยังไม่มีสื่อ</p>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+        <div className="overflow-x-auto rounded-2xl border border-gray-100 bg-white shadow-sm">
           <table className="w-full min-w-[640px] text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
+            <thead className="border-b border-gray-200 bg-gray-50 text-gray-600">
               <tr>
                 <th className="px-4 py-2 font-medium">ไฟล์</th>
                 <th className="px-4 py-2 font-medium">ชนิด</th>
@@ -185,7 +234,7 @@ export function MediaManager({ media, limits }: { media: MediaListItem[]; limits
             </thead>
             <tbody>
               {media.map((m) => (
-                <tr key={m.id} className="border-b border-slate-100 last:border-0">
+                <tr key={m.id} className="border-b border-gray-100 last:border-0">
                   <td className="max-w-xs truncate px-4 py-3" title={m.originalName}>
                     {m.originalName}
                   </td>
@@ -193,7 +242,24 @@ export function MediaManager({ media, limits }: { media: MediaListItem[]; limits
                   <td className="px-4 py-3">
                     {formatBytes(m.bytes)}
                     {m.width && m.height ? ` · ${m.width}×${m.height}` : ""}
-                    {m.durationMs != null ? ` · ${formatDuration(m.durationMs)}` : ""}
+                    {m.kind !== "image" && m.durationMs != null ? ` · ${formatDuration(m.durationMs)}` : ""}
+                    {m.kind === "image" && m.ready && (
+                      <label className="mt-1 flex items-center gap-2 text-gray-600">
+                        แสดงนาน
+                        <input
+                          type="number"
+                          aria-label={`เวลาแสดง ${m.originalName} (วินาที)`}
+                          min={MEDIA_SPEC.minImageDisplayMs / 1000}
+                          max={MEDIA_SPEC.maxDurationMs / 1000}
+                          step={1}
+                          defaultValue={(m.durationMs ?? MEDIA_SPEC.defaultImageDisplayMs) / 1000}
+                          onBlur={(e) => saveDisplay(m, Number(e.currentTarget.value), e.currentTarget)}
+                          onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+                          className="w-16 rounded-lg border border-gray-300 px-2 py-1 text-center focus:border-brand focus:ring-2 focus:ring-brand focus:outline-none"
+                        />
+                        วินาที
+                      </label>
+                    )}
                   </td>
                   <td className="px-4 py-3">{m.ready ? "พร้อมใช้" : <span className="text-amber-700">อัปโหลดไม่เสร็จ</span>}</td>
                   <td className="px-4 py-3">

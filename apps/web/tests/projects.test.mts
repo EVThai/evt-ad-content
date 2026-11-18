@@ -72,6 +72,23 @@ test("บันทึกแล้วอ่านกลับได้ · แก�
   assert.match(logs[1].detail, /food/);
 });
 
+test("ผู้ดูแลโครงการ (AD-119): super_admin เพิ่ม/ลบด้วย username · project_admin จัดการไม่ได้ · มีผลกับสิทธิ์ทันที", async () => {
+  assert.equal((await api("/api/admin/projects/CU/admins", "POST", paC, { username: "newbie" })).status, 403);
+  assert.equal((await api("/api/admin/projects/CU/admins", "POST", root, { username: "bad name!" })).status, 400);
+  assert.equal((await api("/api/admin/projects/ZZ/admins", "POST", root, { username: "newbie" })).status, 404);
+  assert.equal((await api("/api/admin/projects/KU/admins", "POST", root, { username: "NewBie" })).status, 200);
+  const [nb] = await db.select().from(s.users).where(eq(s.users.evtUsername, "newbie"));
+  assert.deepEqual([nb.role, nb.passwordHash], ["project_admin", null], "สร้างแถวรอไว้ — role จริงมาจาก evt-office ตอน login");
+  const ku = (await api("/api/admin/projects", "GET", root)).body.projects.find((p: any) => p.code === "KU");
+  assert.deepEqual(ku.admins, ["newbie"]);
+  // ผู้ใช้ PA (เดิมดูแล CU) ถูกเพิ่ม KU ด้วย username → เห็น 2 โครงการทันที แล้วลบออก → เหลือ CU
+  await db.update(s.users).set({ evtUsername: "pa" }).where(eq(s.users.id, pa.id));
+  await api("/api/admin/projects/KU/admins", "POST", root, { username: "pa" });
+  assert.deepEqual((await api("/api/admin/projects", "GET", paC)).body.projects.map((p: any) => p.code).sort(), ["CU", "KU"]);
+  assert.equal((await app.request("/api/admin/projects/KU/admins/pa", { method: "DELETE", headers: { cookie: root } })).status, 200);
+  assert.deepEqual((await api("/api/admin/projects", "GET", paC)).body.projects.map((p: any) => p.code), ["CU"]);
+});
+
 test("ผลต่อ manifest: หมวดที่ห้ามตก · ปิดการอนุมัติแล้ว network_ad ขึ้นได้", async () => {
   const [m] = await db.insert(s.mediaAssets).values({ r2Key: "k", kind: "video", mime: "video/mp4", originalName: "a", bytes: 1, sha256: "a".repeat(64) }).returning();
   const mk = async (name: string, categoryCode: string) => {

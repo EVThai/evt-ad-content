@@ -39,18 +39,30 @@ const C = { root: await cookieFor("root@evthai.com"), pa: await cookieFor("pa@ev
 const campId = (await api("/api/admin/campaigns", "POST", C.root, { name: "ประกาศ", kind: "system", startDate: "2026-01-01" })).body.id;
 const prId = (await api("/api/admin/campaigns", "POST", C.pa, { name: "PR", kind: "project_pr", ownerProjectCode: "CU", startDate: "2026-01-01" })).body.id;
 const base = `/api/admin/campaigns/${campId}/creatives`;
+// สื่ออยู่ภายใต้ผู้ลงโฆษณา (AD-124): ประกาศระบบ → ผู้ลงโฆษณา EVT · PR → ผู้ลงโฆษณาของโครงการ (ระบบสร้างให้อัตโนมัติ)
+const advOf = async (id: string) => (await db.select().from(s.campaigns).where(eq(s.campaigns.id, id)))[0].advertiserId;
+const evtAdv = await advOf(campId);
+const cuAdv = await advOf(prId);
+for (const m of [video, audio, pending]) await db.update(s.mediaAssets).set({ advertiserId: evtAdv }).where(eq(s.mediaAssets.id, m.id));
+await db.update(s.mediaAssets).set({ advertiserId: cuAdv }).where(eq(s.mediaAssets.id, paVideo.id));
 
-test("ชนิดสื่อต้องตรงช่องทาง · เสียงตามสายต้องมีไฟล์เสียง · ต้องมีสื่อหรือข้อความ", async () => {
+test("ชนิดสื่อต้องตรงช่องทาง · ช่องทางเสียงล้วนเลิกใช้ (AD-122) · ต้องมีสื่อหรือข้อความ", async () => {
   assert.equal((await api(base, "POST", C.root, { channel: "smart_sign", mediaId: video.id })).status, 201);
-  assert.equal((await api(base, "POST", C.root, { channel: "announcer_audio", mediaId: audio.id })).status, 201);
+  assert.equal((await api(base, "POST", C.root, { channel: "announcer_screen", mediaId: video.id })).status, 201);
   assert.equal((await api(base, "POST", C.root, { channel: "announcer_screen", text: "ประกาศวิ่ง" })).status, 201);
-  assert.match((await api(base, "POST", C.root, { channel: "announcer_audio", mediaId: video.id })).body.message, /video/);
+  assert.equal((await api(base, "POST", C.root, { channel: "announcer_audio", mediaId: audio.id })).status, 400);
   assert.match((await api(base, "POST", C.root, { channel: "smart_sign", mediaId: audio.id })).body.message, /audio/);
-  assert.match((await api(base, "POST", C.root, { channel: "announcer_audio", text: "x" })).body.message, /ไฟล์เสียง/);
+  assert.match((await api(base, "POST", C.root, { channel: "announcer_screen", mediaId: audio.id })).body.message, /audio/);
   assert.match((await api(base, "POST", C.root, { channel: "smart_sign", text: "  " })).body.message, /อย่างน้อย/);
 });
 
-test("สื่อยังอัปโหลดไม่เสร็จใช้ไม่ได้ · project_admin ใช้ได้เฉพาะสื่อของตัวเอง", async () => {
+test("ผู้ลงโฆษณาอัตโนมัติ: ระบบ = EVT · PR = ของโครงการ (AD-124)", async () => {
+  const advs = await db.select().from(s.advertisers);
+  assert.equal(advs.find((a: any) => a.id === evtAdv)?.isEvt, true);
+  assert.equal(advs.find((a: any) => a.id === cuAdv)?.projectCode, "CU");
+});
+
+test("สื่อยังอัปโหลดไม่เสร็จใช้ไม่ได้ · ใช้ได้เฉพาะสื่อของผู้ลงโฆษณาของแคมเปญ", async () => {
   assert.equal((await api(base, "POST", C.root, { channel: "smart_sign", mediaId: pending.id })).body.error, "invalid_media");
   const prBase = `/api/admin/campaigns/${prId}/creatives`;
   assert.equal((await api(prBase, "POST", C.pa, { channel: "smart_sign", mediaId: video.id })).body.error, "invalid_media");
@@ -75,10 +87,10 @@ test("แคมเปญที่อนุมัติแล้วแก้ crea
   assert.equal((await api(base, "POST", C.root, { channel: "smart_sign", text: "x" })).body.error, "not_editable");
   await db.update(s.campaigns).set({ status: "draft" }).where(eq(s.campaigns.id, campId));
   const list = (await api(base, "GET", C.root)).body.creatives;
-  const played = list.find((c: any) => c.channel === "announcer_audio");
+  const played = list.find((c: any) => c.channel === "announcer_screen" && c.media);
   const [dev] = await db.select().from(s.devices);
   await db.insert(s.playLogs).values({ deviceId: dev.id, clientLogId: "1", creativeId: played.id, startedAt: new Date(), playedMs: 1, completed: true });
   assert.equal((await api(`${base}/${played.id}`, "DELETE", C.root)).body.error, "has_play_logs");
-  const text = list.find((c: any) => c.channel === "announcer_screen");
+  const text = list.find((c: any) => c.channel === "announcer_screen" && !c.media);
   assert.equal((await api(`${base}/${text.id}`, "DELETE", C.root)).status, 200);
 });

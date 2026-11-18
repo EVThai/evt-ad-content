@@ -36,6 +36,34 @@
       "when": 1794899027738,
       "tag": "0004_emergency_broadcasts",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1794904713675,
+      "tag": "0005_evt_office_login",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1794910370411,
+      "tag": "0006_media_under_advertiser",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1794967018017,
+      "tag": "0007_station_key",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1794968365028,
+      "tag": "0008_app_api_keys",
+      "breakpoints": true
     }
   ]
 }

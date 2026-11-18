@@ -13,8 +13,8 @@ type Options = {
   categories: { code: string; name: string }[];
 };
 
-const input = "mt-1 w-full rounded-md border border-slate-300 px-3 py-2 focus:border-slate-500 focus:outline-none disabled:bg-slate-100";
-const btn = "rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50 disabled:opacity-60";
+const input = "mt-1 w-full rounded-xl border border-gray-300 px-3 py-2 focus:border-brand focus:ring-2 focus:ring-brand focus:outline-none disabled:bg-gray-100";
+const btn = "rounded-xl border border-gray-300 px-3 py-2 text-sm hover:bg-gray-50 disabled:opacity-60";
 
 export function CampaignForm({
   id,
@@ -82,7 +82,7 @@ export function CampaignForm({
   }
 
   return (
-    <form onSubmit={submit} className="mt-6 space-y-6 rounded-lg border border-slate-200 bg-white p-5">
+    <form onSubmit={submit} className="mt-6 space-y-6 rounded-2xl border border-gray-100 bg-white shadow-sm p-5">
       <fieldset disabled={readOnly || busy} className="space-y-6">
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="block sm:col-span-2">
@@ -163,9 +163,9 @@ export function CampaignForm({
           </label>
           {timed && (
             <div className="flex flex-wrap items-center gap-2 text-sm">
-              <input type="time" required value={v.dailyStart ?? ""} onChange={(e) => set("dailyStart", e.target.value)} className="rounded-md border border-slate-300 px-3 py-2" />
+              <input type="time" required value={v.dailyStart ?? ""} onChange={(e) => set("dailyStart", e.target.value)} className="rounded-xl border border-gray-300 px-3 py-2" />
               ถึง
-              <input type="time" required value={v.dailyEnd ?? ""} onChange={(e) => set("dailyEnd", e.target.value)} className="rounded-md border border-slate-300 px-3 py-2" />
+              <input type="time" required value={v.dailyEnd ?? ""} onChange={(e) => set("dailyEnd", e.target.value)} className="rounded-xl border border-gray-300 px-3 py-2" />
             </div>
           )}
           <fieldset>
@@ -224,7 +224,7 @@ export function CampaignForm({
       )}
       {!readOnly && (
         <div className="flex flex-wrap gap-2">
-          <button type="submit" disabled={busy || v.daysOfWeek === 0} className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-60">
+          <button type="submit" disabled={busy || v.daysOfWeek === 0} className="rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-dark disabled:opacity-60">
             {busy ? "กำลังบันทึก…" : id ? "บันทึก" : "สร้างร่าง"}
           </button>
           {id && status === "draft" && (

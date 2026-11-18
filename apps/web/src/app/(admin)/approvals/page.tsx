@@ -7,8 +7,8 @@ export default async function ApprovalsPage() {
   const approvals = await listApprovals(user);
   return (
     <div>
-      <h1 className="text-2xl font-semibold">{item.label}</h1>
-      <p className="mt-1 text-slate-600">โฆษณาที่ EVT อนุมัติแล้วและจะลงในโครงการ — ขึ้นจอ/เสียงในโครงการเมื่อโครงการอนุมัติเท่านั้น</p>
+      <h1 className="text-xl font-bold text-gray-900">{item.label}</h1>
+      <p className="mt-0.5 text-sm text-gray-500">โฆษณาที่ EVT อนุมัติแล้วและจะลงในโครงการ — ขึ้นจอ/เสียงในโครงการเมื่อโครงการอนุมัติเท่านั้น</p>
       <ApprovalsInbox approvals={approvals} />
     </div>
   );
