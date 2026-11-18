@@ -203,7 +203,7 @@ export function MediaManager({ advertiserId, media, limits }: { advertiserId: st
           {(Object.keys(limits) as UploadKind[]).map((k) => `${KIND_LABELS[k]} ≤ ${formatBytes(limits[k].maxBytes)}`).join(" · ")}
         </p>
         <p className="mt-1 text-xs text-gray-500">
-          วิดีโอยาวไม่เกิน {MEDIA_SPEC.maxDurationMs / 1000} วินาที · วิดีโอ/ภาพแนวนอน 16:9 (จอป้าย) หรือแนวตั้ง 9:16 (จอในรถ) ด้านยาว{" "}
+          วิดีโอยาวไม่เกิน {MEDIA_SPEC.maxDurationMs / 1000} วินาที · แนะนำวิดีโอ/ภาพแนวนอน 16:9 (จอในรถแสดงเต็มภาพในช่องกว้าง · แนวตั้ง 9:16 รับได้แต่จะเล็กอยู่กลางช่อง) ด้านยาว{" "}
           {MEDIA_SPEC.minWidth}–{MEDIA_SPEC.screen.width} px · วิดีโอ H.264
         </p>
         {status && (

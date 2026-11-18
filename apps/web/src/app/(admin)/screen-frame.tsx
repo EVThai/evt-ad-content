@@ -1,13 +1,15 @@
 "use client";
 
-// กรอบจอสำหรับดูตัวอย่าง (AD-129) — จอในรถ = ช่องโฆษณาแนวตั้ง 9:16 · จอป้าย = แนวนอน 16:9
-// สื่อเต็มกรอบแบบครอปเหมือนบนจอจริง (แอปครอปสื่อสัดส่วนอื่นให้เต็มช่อง)
+// กรอบจอสำหรับดูตัวอย่าง (AD-129) — ให้เหมือนที่จอจริงแสดง
+// จอในรถ = ช่องโฆษณา (Block A) ของแอป StationAnnouncer บนทีวี 1920×1080: กว้าง 1840×734 (≈2.5:1)
+//   แสดงเต็มภาพไม่ครอป พื้นขาว (แอปใช้ ContentScale.Fit) — สื่อ 16:9 มีขอบขาวด้านข้าง แนวตั้งจะเล็กอยู่กลางช่อง
+// จอป้าย = แนวนอน 16:9 เต็มจอ
 import type { Channel } from "@evt/ad-shared";
 
 const SIZES = {
-  thumb: { portrait: "h-24 w-[54px]", landscape: "h-[54px] w-24" },
-  large: { portrait: "h-[75vh] max-h-[960px] aspect-[9/16]", landscape: "w-[min(90vw,960px)] aspect-video" },
-  player: { portrait: "h-[70vh] max-h-[800px] aspect-[9/16]", landscape: "w-full aspect-video" },
+  thumb: { slot: "h-10 w-[100px]", sign: "h-[54px] w-24" },
+  large: { slot: "w-[min(90vw,1200px)] aspect-[1840/734]", sign: "w-[min(90vw,960px)] aspect-video" },
+  player: { slot: "w-full aspect-[1840/734]", sign: "w-full aspect-video" },
 } as const;
 
 export function ScreenFrame({
@@ -24,10 +26,11 @@ export function ScreenFrame({
   /** วิดีโอเล่นจบ (ใช้ในหน้าเล่นวน) — ไม่ส่ง = เล่นวนในตัว */
   onEnded?: () => void;
 }) {
-  const box = SIZES[size][channel === "smart_sign" ? "landscape" : "portrait"];
-  const fill = "h-full w-full object-cover";
+  const sign = channel === "smart_sign";
+  const box = SIZES[size][sign ? "sign" : "slot"];
+  const fill = `h-full w-full ${sign ? "object-cover" : "object-contain"}`;
   return (
-    <div className={`${box} overflow-hidden rounded-lg border-4 border-gray-900 bg-black shadow`}>
+    <div className={`${box} overflow-hidden rounded-lg border-4 border-gray-900 shadow ${sign ? "bg-black" : "bg-white"}`}>
       {kind === "video" ? (
         size === "thumb" ? (
           // ภาพแรกของวิดีโอ — ไม่เล่นในรายการ

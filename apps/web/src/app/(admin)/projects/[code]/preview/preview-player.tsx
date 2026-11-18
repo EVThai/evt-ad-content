@@ -35,12 +35,12 @@ export function PreviewPlayer({ ads, today }: { ads: PreviewAd[]; today: string 
   }, [playing, current?.id, index]);
 
   return (
-    <div className="mt-6 flex flex-col gap-6 lg:flex-row lg:items-start">
-      <div className="flex flex-col items-center gap-3">
+    <div className="mt-6 flex flex-col gap-6">
+      <div className="flex w-full max-w-5xl flex-col items-center gap-3">
         {current ? (
           <ScreenFrame key={`${current.id}-${index}`} channel="announcer_screen" kind={current.kind} src={current.src} size="player" onEnded={playing ? next : undefined} />
         ) : (
-          <div className="flex aspect-[9/16] h-[70vh] max-h-[800px] items-center justify-center rounded-lg border-4 border-gray-900 bg-black p-6 text-center text-sm text-gray-400">
+          <div className="flex aspect-[1840/734] w-full items-center justify-center rounded-lg border-4 border-gray-900 bg-white p-6 text-center text-sm text-gray-400">
             ไม่มีโฆษณาในวันนี้ — บนรถจะเห็นเฉพาะประกาศในตัวของแอป
           </div>
         )}
