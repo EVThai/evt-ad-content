@@ -7,6 +7,7 @@ import { createMiddleware } from "hono/factory";
 import { getDb, schema, type Db } from "@evt/ad-db";
 import { randomToken, sha256Hex } from "../crypto";
 import { activeEmergencies, announcementStyles, buildStationAds } from "../manifest";
+import { audit } from "../audit";
 import { latestAppRelease } from "./admin-app-releases";
 import { storage } from "../r2";
 
@@ -117,6 +118,45 @@ export const stationRoutes = new Hono()
       })
       .returning({ id: schema.appInstalls.id });
     return c.json({ device_id: row.id, device_key: key }, 201);
+  })
+
+  // คนขับเลือกโครงการ/เส้นทางเองในแอป (AD-148) → ค่าที่กำหนดบนเว็บเปลี่ยนตาม (ใครเปลี่ยนล่าสุดได้)
+  // route_id null = เลือกโครงการแล้วยังไม่ได้เลือกเส้นทาง · แอปส่งเฉพาะตอนคนขับเลือก ไม่ใช่ทุกรอบที่ถาม
+  .post("/device/choice", async (c) => {
+    const key = c.req.header("x-device-key");
+    if (!key || key.length < 20) return c.json(unauthorized, 401);
+    const db = getDb();
+    const [d] = await db.select().from(schema.appInstalls).where(eq(schema.appInstalls.deviceKeyHash, sha256Hex(key))).limit(1);
+    if (!d) return c.json({ error: "unregistered", message: "ไม่พบเครื่องนี้ — ลงทะเบียนใหม่" }, 401);
+    if (d.disabledAt) return c.json(disabled, 403);
+    const body = (await c.req.json().catch(() => null)) as { project_code?: unknown; route_id?: unknown } | null;
+    const project = typeof body?.project_code === "string" ? body.project_code.trim().slice(0, 50) : "";
+    const routeId = body?.route_id == null ? null : Number(body.route_id);
+    if (!project || !(await projectExists(project))) return c.json({ error: "invalid_body", message: "ไม่พบโครงการนี้" }, 400);
+    if (routeId !== null) {
+      const [r] = Number.isInteger(routeId)
+        ? await db
+            .select({ id: schema.routeRefs.routeId })
+            .from(schema.routeRefs)
+            .where(and(eq(schema.routeRefs.routeId, routeId), eq(schema.routeRefs.projectCode, project)))
+            .limit(1)
+        : [];
+      if (!r) return c.json({ error: "invalid_body", message: "เส้นทางนี้ไม่อยู่ในโครงการที่เลือก" }, 400);
+    }
+    if (project !== d.assignedProjectCode || routeId !== d.assignedRouteId) {
+      await db
+        .update(schema.appInstalls)
+        .set({ assignedProjectCode: project, assignedRouteId: routeId, projectCode: project, currentRouteId: routeId, lastSeenAt: new Date() })
+        .where(eq(schema.appInstalls.id, d.id));
+      await audit({
+        userId: null,
+        action: "update",
+        entity: "app_install",
+        entityId: d.id,
+        detail: `คนขับเลือกในแอป: โครงการ ${d.assignedProjectCode ?? "(ไม่กำหนด)"} → ${project} · เส้นทาง ${d.assignedRouteId ?? "(ไม่กำหนด)"} → ${routeId ?? "(ไม่กำหนด)"}`,
+      });
+    }
+    return c.json({ ok: true, assigned_project_code: project, assigned_route_id: routeId });
   })
 
   // แอปถามทุก 1 นาที: ส่งโครงการ/เส้นทางที่เปิดอยู่มา (x-project-code, x-route-id) ได้คำสั่งกลับไป
