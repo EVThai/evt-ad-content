@@ -3,7 +3,16 @@
 import { and, eq, gt, inArray, isNull, lte, or } from "drizzle-orm";
 import type { Db } from "@evt/ad-db";
 import { schema } from "@evt/ad-db";
-import { ANNOUNCEMENT_DEFAULT_STYLES, ANNOUNCEMENT_KINDS, DEVICE_CHANNELS, PLAY_PRIORITY, type AnnouncementKind, type DeviceManifest, type ManifestItem } from "@evt/ad-shared";
+import {
+  ANNOUNCEMENT_DEFAULT_STYLES,
+  ANNOUNCEMENT_KINDS,
+  DEVICE_CHANNELS,
+  PLAY_PRIORITY,
+  type AnnouncementKind,
+  type DeviceManifest,
+  type ManifestItem,
+} from "@evt/ad-shared";
+import { currentOccurrence } from "./announcement-schedule";
 import { sha256Hex } from "./crypto";
 import { dateRange } from "./campaigns";
 import type { DeviceRow } from "./device-auth";
@@ -26,34 +35,45 @@ export async function announcementStyles(db: Db): Promise<Record<AnnouncementKin
 export const EMERGENCY_REPEAT_MIN = 5;
 
 /**
- * ประกาศฉุกเฉินของโครงการที่ยังไม่หมดเวลาและไม่ถูกยกเลิก — ใช้ทั้ง manifest และสถานะเครื่องของแอป StationAnnouncer
+ * ประกาศของโครงการที่กำลังแสดงตอนนี้ (เปิดอยู่ · ในช่วงวันที่ · ตรงวันและเวลาที่ตั้ง AD-149) — ใช้ทั้ง manifest และสถานะเครื่องของแอป
  * ประกาศที่เลือกเส้นทาง/เครื่องไว้ (AD-136) ขึ้นเฉพาะเครื่องแอปที่ตรง (target) · ไม่ส่ง target (manifest) = เฉพาะประกาศทั้งโครงการ
+ * expiresAt = ท้ายรอบนี้ (เช่น 09:00 ของวันนี้) — เครื่องที่หลุดเน็ตก็เลิกแสดงตรงเวลา
  */
 export async function activeEmergencies(db: Db, project: string, now = new Date(), target?: { routeId: number | null; installId: string }) {
-  return (
-    await db
-      .select()
-      .from(s.emergencyBroadcasts)
-      .where(and(eq(s.emergencyBroadcasts.projectCode, project), isNull(s.emergencyBroadcasts.cancelledAt), gt(s.emergencyBroadcasts.expiresAt, now)))
-      .orderBy(s.emergencyBroadcasts.createdAt)
-  )
-    .filter((e) => {
-      const routes = e.routeIds ?? [];
-      const installs = e.appInstallIds ?? [];
-      if (!routes.length && !installs.length) return true;
-      if (!target) return false;
-      return (target.routeId !== null && routes.includes(target.routeId)) || installs.includes(target.installId);
-    })
-    .map((e) => ({
-    id: e.id,
-    kind: e.kind,
-    message: e.message,
-    media: e.mediaR2Key && e.mediaSha256 ? { kind: e.mediaKind!, bytes: e.mediaBytes!, sha256: e.mediaSha256 } : null,
-    lang: "th" as const,
-    createdAt: e.createdAt.toISOString(),
-    expiresAt: e.expiresAt.toISOString(),
-    repeatEveryMin: EMERGENCY_REPEAT_MIN,
-  }));
+  const rows = await db
+    .select()
+    .from(s.emergencyBroadcasts)
+    .where(
+      and(
+        eq(s.emergencyBroadcasts.projectCode, project),
+        isNull(s.emergencyBroadcasts.cancelledAt),
+        lte(s.emergencyBroadcasts.startsAt, now),
+        gt(s.emergencyBroadcasts.expiresAt, now),
+      ),
+    )
+    .orderBy(s.emergencyBroadcasts.createdAt);
+  return rows.flatMap((e) => {
+    const routes = e.routeIds ?? [];
+    const installs = e.appInstallIds ?? [];
+    if (routes.length || installs.length) {
+      if (!target) return [];
+      if (!((target.routeId !== null && routes.includes(target.routeId)) || installs.includes(target.installId))) return [];
+    }
+    const occurrence = currentOccurrence(e, now);
+    if (!occurrence) return [];
+    return [
+      {
+        id: e.id,
+        kind: e.kind,
+        message: e.message,
+        media: e.mediaR2Key && e.mediaSha256 ? { kind: e.mediaKind!, bytes: e.mediaBytes!, sha256: e.mediaSha256 } : null,
+        lang: "th" as const,
+        createdAt: e.createdAt.toISOString(),
+        expiresAt: occurrence.end.toISOString(),
+        repeatEveryMin: EMERGENCY_REPEAT_MIN,
+      },
+    ];
+  });
 }
 
 type Window = { startsAt: Date; endsAt: Date | null };
@@ -95,10 +115,7 @@ export async function buildManifest(db: Db, device: DeviceRow, now = new Date())
   // จอป้าย: สายที่ผ่านป้ายนี้ (ใช้ตัดสิน target ระดับสาย)
   const routesAtStop = new Set<number>();
   if (device.type === "smart_sign" && device.stopId != null) {
-    const rs = await db
-      .select({ routeId: s.routeStopRefs.routeId })
-      .from(s.routeStopRefs)
-      .where(eq(s.routeStopRefs.stopId, device.stopId));
+    const rs = await db.select({ routeId: s.routeStopRefs.routeId }).from(s.routeStopRefs).where(eq(s.routeStopRefs.stopId, device.stopId));
     rs.forEach((r) => routesAtStop.add(r.routeId));
   }
 
@@ -132,11 +149,7 @@ export async function buildManifest(db: Db, device: DeviceRow, now = new Date())
     .from(s.creatives)
     .leftJoin(s.mediaAssets, eq(s.mediaAssets.id, s.creatives.mediaId))
     .where(
-      and(
-        inArray(s.creatives.campaignId, [...picked.keys()]),
-        inArray(s.creatives.channel, [...DEVICE_CHANNELS[device.type]]),
-        eq(s.creatives.active, true),
-      ),
+      and(inArray(s.creatives.campaignId, [...picked.keys()]), inArray(s.creatives.channel, [...DEVICE_CHANNELS[device.type]]), eq(s.creatives.active, true)),
     );
 
   const items: ManifestItem[] = [];
@@ -191,12 +204,9 @@ async function projectRules(db: Db, project: string) {
   const [settings] = await db.select().from(s.projectSettings).where(eq(s.projectSettings.projectCode, project));
   const requireApproval = settings?.requireAdApproval ?? true;
   const blocked = new Set(
-    (
-      await db
-        .select({ code: s.projectCategoryBlocks.categoryCode })
-        .from(s.projectCategoryBlocks)
-        .where(eq(s.projectCategoryBlocks.projectCode, project))
-    ).map((r) => r.code),
+    (await db.select({ code: s.projectCategoryBlocks.categoryCode }).from(s.projectCategoryBlocks).where(eq(s.projectCategoryBlocks.projectCode, project))).map(
+      (r) => r.code,
+    ),
   );
   const approved = new Set(
     (
@@ -257,13 +267,7 @@ export async function buildStationAds(db: Db, project: string, now = new Date())
     .select({ campaign: s.campaigns, target: s.campaignTargets })
     .from(s.campaignTargets)
     .innerJoin(s.campaigns, eq(s.campaigns.id, s.campaignTargets.campaignId))
-    .where(
-      and(
-        eq(s.campaignTargets.projectCode, project),
-        eq(s.campaigns.status, "approved"),
-        or(isNull(s.campaigns.endsAt), gt(s.campaigns.endsAt, now)),
-      ),
-    );
+    .where(and(eq(s.campaignTargets.projectCode, project), eq(s.campaigns.status, "approved"), or(isNull(s.campaigns.endsAt), gt(s.campaigns.endsAt, now))));
   const allowed = await projectRules(db, project);
   const picked = new Map<string, CampaignRow>();
   for (const { campaign: c, target: t } of rows) {

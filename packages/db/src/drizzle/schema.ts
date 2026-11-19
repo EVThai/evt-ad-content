@@ -429,6 +429,8 @@ export const emergencyBroadcasts = pgTable(
       .notNull()
       .references(() => projectRefs.projectCode),
     message: text("message").notNull(),
+    /** ชื่อไว้เรียกในรายการประกาศที่บันทึกไว้ (AD-149) — ไม่ตั้ง = ใช้ข้อความ */
+    name: text("name"),
     /** ทั่วไป หรือฉุกเฉิน 3 ระดับ (AD-144) — ประกาศก่อนหน้านี้ทั้งหมดเป็นฉุกเฉินเต็มจอ = emergency_high */
     kind: announcementKind("kind").notNull().default("emergency_high"),
     /**
@@ -443,10 +445,20 @@ export const emergencyBroadcasts = pgTable(
     mediaMime: text("media_mime"),
     mediaBytes: bigint("media_bytes", { mode: "number" }),
     mediaSha256: text("media_sha256"),
+    /**
+     * ช่วงที่ขึ้น (AD-149): starts_at–expires_at · ในช่วงนั้นขึ้นเฉพาะวันใน days_of_week (bit0 = อาทิตย์) และเวลาในวัน
+     * daily_start–daily_end (เวลาไทย "HH:mm", ไม่ข้ามเที่ยงคืน; null = ทั้งวัน) — ส่งทันที = starts_at ตอนส่ง ไม่จำกัดวัน/เวลา
+     */
+    startsAt: ts("starts_at").notNull().defaultNow(),
     expiresAt: ts("expires_at").notNull(),
+    dailyStart: text("daily_start"),
+    dailyEnd: text("daily_end"),
+    daysOfWeek: smallint("days_of_week").notNull().default(127),
+    /** ปิดไว้ (ยกเลิก) — เปิดกลับได้ถ้ายังไม่หมดช่วง (AD-149) */
     cancelledAt: ts("cancelled_at"),
     createdBy: uuid("created_by").references(() => users.id),
     createdAt: createdAt(),
+    updatedAt: updatedAt(),
   },
   (t) => [index("emergency_broadcasts_project_idx").on(t.projectCode, t.expiresAt)],
 );

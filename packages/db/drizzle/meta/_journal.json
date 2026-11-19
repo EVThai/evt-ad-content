@@ -113,6 +113,13 @@
       "when": 1795056858737,
       "tag": "0015_announcements",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1795073036076,
+      "tag": "0016_announcement_schedule",
+      "breakpoints": true
     }
   ]
 }
