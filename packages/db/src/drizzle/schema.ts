@@ -379,7 +379,7 @@ export const appInstalls = pgTable("app_installs", {
   deviceKeyHash: text("device_key_hash").unique(),
   /** รุ่นเครื่อง (Build.MODEL) — ไม่ใช่ข้อมูลส่วนบุคคล */
   model: text("model"),
-  /** ผู้ดูแลกำหนดจากเว็บ: โครงการ (ล็อกในแอป) และเส้นทางที่เปิดให้ (คนขับเปลี่ยนเส้นทางเองได้) */
+  /** ผู้ดูแลกำหนดจากเว็บ: โครงการและเส้นทางที่แอปเปิดให้ (คนขับเปลี่ยนเองได้) */
   assignedProjectCode: text("assigned_project_code").references(() => projectRefs.projectCode),
   assignedRouteId: integer("assigned_route_id").references(() => routeRefs.routeId),
   /** เส้นทางที่เครื่องรายงานว่าเปิดอยู่ตอนถามสถานะล่าสุด */
