@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import bcrypt from "bcryptjs";
-import { eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { createTestDb, s } from "./helpers/db.mts";
 
 const db = await createTestDb();
@@ -372,4 +372,60 @@ test("ลบเครื่องแอปออกจากรายการ (
   assert.notEqual(again.device_id, d.device_id);
   const logs = await db.select().from(s.auditLogs).where(eq(s.auditLogs.entityId, d.device_id));
   assert.ok(logs.some((l: any) => l.action === "delete"));
+});
+
+test("ประกาศทั่วไป + ฉุกเฉิน 3 ระดับ (AD-144): แอปได้ประเภทและสี · ประกาศทั่วไปไม่ไปแอปรุ่นเก่า/จอป้าย · ตั้งสีได้เฉพาะผู้ดูแลระบบ", async () => {
+  const { apiKey } = await issueKey("แอปประกาศหลายแบบ");
+  const { buildManifest } = await import("../src/server/manifest");
+  const { ANNOUNCEMENT_DEFAULT_STYLES } = await import("@evt/ad-shared");
+  await db.update(s.emergencyBroadcasts).set({ cancelledAt: new Date() });
+  const reg = (await (
+    await app.request("/api/station/devices/register", { method: "POST", headers: { "x-api-key": apiKey, "content-type": "application/json" }, body: JSON.stringify({ install_id: "21111111-2222-4333-8444-555555555555" }) })
+  ).json()) as { device_key: string };
+  type Item = { kind: string; message: string; bg_color: string; text_color: string };
+  const state = async () =>
+    (await (await app.request("/api/station/device/state", { headers: { "x-api-key": apiKey, "x-device-key": reg.device_key, "x-project-code": "CU" } })).json()) as {
+      announcements: Item[];
+      emergencies: Item[];
+    };
+  const send = (body: object) =>
+    app.request("/api/admin/emergency", { method: "POST", headers: { cookie: adminCookie, "content-type": "application/json" }, body: JSON.stringify({ projectCode: "CU", durationMin: 15, ...body }) });
+
+  assert.equal((await send({ kind: "urgent", message: "ประเภทผิด" })).status, 400);
+  assert.equal((await send({ kind: "general", message: "ทั่วไป" })).status, 201);
+  assert.equal((await send({ kind: "emergency_medium", message: "ปานกลาง" })).status, 201);
+  assert.equal((await send({ message: "ไม่ระบุ = มาก (แบบเดิม)" })).status, 201);
+
+  const st = await state();
+  assert.deepEqual(
+    st.announcements.map((a) => [a.kind, a.message, a.bg_color, a.text_color]),
+    [
+      ["general", "ทั่วไป", ANNOUNCEMENT_DEFAULT_STYLES.general.bgColor, ANNOUNCEMENT_DEFAULT_STYLES.general.textColor],
+      ["emergency_medium", "ปานกลาง", ANNOUNCEMENT_DEFAULT_STYLES.emergency_medium.bgColor, ANNOUNCEMENT_DEFAULT_STYLES.emergency_medium.textColor],
+      ["emergency_high", "ไม่ระบุ = มาก (แบบเดิม)", ANNOUNCEMENT_DEFAULT_STYLES.emergency_high.bgColor, ANNOUNCEMENT_DEFAULT_STYLES.emergency_high.textColor],
+    ],
+  );
+  // แอปรุ่นเก่าอ่าน emergencies แล้วขึ้นเต็มจอทุกอัน — ไม่ได้ประกาศทั่วไป · จอป้ายก็เช่นกัน
+  assert.deepEqual(st.emergencies.map((e) => e.message), ["ปานกลาง", "ไม่ระบุ = มาก (แบบเดิม)"]);
+  const { manifest } = await buildManifest(db, device);
+  assert.deepEqual(manifest.emergencies.map((e: { message: string }) => e.message), ["ปานกลาง", "ไม่ระบุ = มาก (แบบเดิม)"]);
+
+  // ตั้งสี: ผิดรูปแบบ → 400 · บันทึกแล้วแอปได้สีใหม่ · project_admin ตั้งไม่ได้
+  const put = (cookie: string, body: object) => app.request("/api/admin/emergency/styles", { method: "PUT", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(body) });
+  assert.equal((await put(adminCookie, { general: { bgColor: "red", textColor: "#FFFFFF" } })).status, 400);
+  const saved = await put(adminCookie, { general: { bgColor: "#123abc", textColor: "#fefefe" } });
+  assert.equal(saved.status, 200);
+  assert.deepEqual((await saved.json()).styles.general, { bgColor: "#123ABC", textColor: "#FEFEFE" });
+  const g = (await state()).announcements.find((a) => a.kind === "general")!;
+  assert.deepEqual([g.bg_color, g.text_color], ["#123ABC", "#FEFEFE"]);
+  const [log] = await db.select().from(s.auditLogs).where(eq(s.auditLogs.entity, "emergency")).orderBy(desc(s.auditLogs.at)).limit(1);
+  assert.match(log.detail ?? "", /สีประกาศ: ประกาศทั่วไป พื้น #123ABC/);
+
+  await db.insert(s.users).values({ email: "pa-styles@evthai.com", displayName: "PA สี", passwordHash: await bcrypt.hash(PASSWORD, 10), role: "project_admin" });
+  const paCookie =
+    (await app.request("/api/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "pa-styles@evthai.com", password: PASSWORD }) })).headers
+      .get("set-cookie")
+      ?.split(";")[0] ?? "";
+  assert.equal((await put(paCookie, { general: { bgColor: "#000000", textColor: "#FFFFFF" } })).status, 403);
+  assert.equal((await app.request("/api/admin/emergency/styles", { headers: { cookie: paCookie } })).status, 200);
 });

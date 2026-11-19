@@ -62,3 +62,27 @@ export const PLAY_PRIORITY = {
   network_ad: 4,
   filler: 5,
 } as const;
+
+/**
+ * ประเภทประกาศจากหน้า "ประกาศ" (AD-144) — ทั่วไป หรือฉุกเฉิน 3 ระดับ
+ * จอในรถ: general เล่นในรอบเดียวกับป้ายและโฆษณา · emergency_low/medium สลับกับป้าย (โฆษณาหยุด) · emergency_high เต็มจอ ไม่มีป้าย/โฆษณา/ปุ่มปิด · ฉุกเฉินอ่านออกเสียง
+ */
+export const ANNOUNCEMENT_KINDS = ["general", "emergency_low", "emergency_medium", "emergency_high"] as const;
+export type AnnouncementKind = (typeof ANNOUNCEMENT_KINDS)[number];
+
+export const ANNOUNCEMENT_KIND_LABELS: Record<AnnouncementKind, string> = {
+  general: "ประกาศทั่วไป",
+  emergency_low: "ฉุกเฉิน · เล็กน้อย",
+  emergency_medium: "ฉุกเฉิน · ปานกลาง",
+  emergency_high: "ฉุกเฉิน · มาก",
+};
+
+/** สีเริ่มต้นของแต่ละประเภท (#RRGGBB) — ผู้ดูแลระบบเปลี่ยนได้ที่หน้าประกาศ (ตาราง announcement_styles) */
+export const ANNOUNCEMENT_DEFAULT_STYLES: Record<AnnouncementKind, { bgColor: string; textColor: string }> = {
+  general: { bgColor: "#00553A", textColor: "#FFFFFF" },
+  emergency_low: { bgColor: "#FFF4CC", textColor: "#4A3600" },
+  emergency_medium: { bgColor: "#F59E0B", textColor: "#1F1300" },
+  emergency_high: { bgColor: "#B3261E", textColor: "#FFFFFF" },
+};
+
+export const isEmergencyKind = (k: AnnouncementKind) => k !== "general";

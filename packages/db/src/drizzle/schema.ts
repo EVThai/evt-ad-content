@@ -22,6 +22,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import {
+  ANNOUNCEMENT_KINDS,
   APPROVAL_STATUSES,
   CAMPAIGN_KINDS,
   CAMPAIGN_STATUSES,
@@ -46,6 +47,7 @@ export const campaignKind = pgEnum("campaign_kind", CAMPAIGN_KINDS);
 export const campaignStatus = pgEnum("campaign_status", CAMPAIGN_STATUSES);
 export const approvalStatus = pgEnum("approval_status", APPROVAL_STATUSES);
 export const mediaKind = pgEnum("media_kind", MEDIA_KINDS);
+export const announcementKind = pgEnum("announcement_kind", ANNOUNCEMENT_KINDS);
 export const userRole = pgEnum("user_role", USER_ROLES);
 
 // ─── ข้อมูลอ้างอิงจาก evt-fleet-mangement (sync ด้วย cron) ──────────────────
@@ -379,7 +381,7 @@ export const appInstalls = pgTable("app_installs", {
   deviceKeyHash: text("device_key_hash").unique(),
   /** รุ่นเครื่อง (Build.MODEL) — ไม่ใช่ข้อมูลส่วนบุคคล */
   model: text("model"),
-  /** ผู้ดูแลกำหนดจากเว็บ: โครงการ (ล็อกในแอป) และเส้นทางที่เปิดให้ (คนขับเปลี่ยนเส้นทางเองได้) */
+  /** ผู้ดูแลกำหนดจากเว็บ: โครงการและเส้นทางที่แอปเปิดให้ (คนขับเปลี่ยนเองได้) */
   assignedProjectCode: text("assigned_project_code").references(() => projectRefs.projectCode),
   assignedRouteId: integer("assigned_route_id").references(() => routeRefs.routeId),
   /** เส้นทางที่เครื่องรายงานว่าเปิดอยู่ตอนถามสถานะล่าสุด */
@@ -427,6 +429,8 @@ export const emergencyBroadcasts = pgTable(
       .notNull()
       .references(() => projectRefs.projectCode),
     message: text("message").notNull(),
+    /** ทั่วไป หรือฉุกเฉิน 3 ระดับ (AD-144) — ประกาศก่อนหน้านี้ทั้งหมดเป็นฉุกเฉินเต็มจอ = emergency_high */
+    kind: announcementKind("kind").notNull().default("emergency_high"),
     /**
      * ขึ้นที่ไหน (AD-136) — ว่างทั้งคู่ = ทุกอุปกรณ์ในโครงการ · route_ids = เฉพาะรถแอป StationAnnouncer ที่เปิดเส้นทางเหล่านี้อยู่
      * app_install_ids = เฉพาะเครื่องแอปเหล่านี้ · ตั้งไว้อย่างใดอย่างหนึ่ง = จอป้าย (manifest) ไม่ได้ประกาศนี้
@@ -446,6 +450,15 @@ export const emergencyBroadcasts = pgTable(
   },
   (t) => [index("emergency_broadcasts_project_idx").on(t.projectCode, t.expiresAt)],
 );
+
+/** สีพื้นหลัง/ตัวหนังสือของประกาศแต่ละประเภท (AD-144) — ไม่มีแถว = ใช้ ANNOUNCEMENT_DEFAULT_STYLES */
+export const announcementStyles = pgTable("announcement_styles", {
+  kind: announcementKind("kind").primaryKey(),
+  bgColor: text("bg_color").notNull(),
+  textColor: text("text_color").notNull(),
+  updatedBy: uuid("updated_by").references(() => users.id),
+  updatedAt: updatedAt(),
+});
 
 // ─── Proof-of-play ────────────────────────────────────────────────────────
 /**
