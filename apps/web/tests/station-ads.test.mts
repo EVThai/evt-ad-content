@@ -429,3 +429,35 @@ test("ประกาศทั่วไป + ฉุกเฉิน 3 ระด�
   assert.equal((await put(paCookie, { general: { bgColor: "#000000", textColor: "#FFFFFF" } })).status, 403);
   assert.equal((await app.request("/api/admin/emergency/styles", { headers: { cookie: paCookie } })).status, 200);
 });
+
+test("คนขับเลือกโครงการ/เส้นทางในแอป (AD-148): ค่าที่กำหนดบนเว็บเปลี่ยนตาม · ตรวจโครงการ/เส้นทาง · บันทึก audit", async () => {
+  const { apiKey } = await issueKey("แอปคนขับเลือกเอง");
+  await db.insert(s.routeRefs).values([{ routeId: 41, projectCode: "CU", name: "สาย 41" }, { routeId: 51, projectCode: "KU", name: "สาย 51" }]);
+  const reg = (await (
+    await app.request("/api/station/devices/register", { method: "POST", headers: { "x-api-key": apiKey, "content-type": "application/json" }, body: JSON.stringify({ install_id: "31111111-2222-4333-8444-555555555555" }) })
+  ).json()) as { device_id: string; device_key: string };
+  const choose = (body: object, key = reg.device_key) =>
+    app.request("/api/station/device/choice", { method: "POST", headers: { "x-api-key": apiKey, "x-device-key": key, "content-type": "application/json" }, body: JSON.stringify(body) });
+  const row = async () => (await db.select().from(s.appInstalls).where(eq(s.appInstalls.id, reg.device_id)))[0];
+
+  assert.equal((await choose({ project_code: "CU" }, "x".repeat(30))).status, 401);
+  assert.equal((await choose({ project_code: "XX" })).status, 400);
+  assert.equal((await choose({ project_code: "CU", route_id: 51 })).status, 400); // สาย 51 อยู่ KU
+
+  assert.equal((await choose({ project_code: "CU", route_id: null })).status, 200);
+  assert.deepEqual([(await row()).assignedProjectCode, (await row()).assignedRouteId], ["CU", null]);
+  assert.equal((await choose({ project_code: "CU", route_id: 41 })).status, 200);
+  const r = await row();
+  assert.deepEqual([r.assignedProjectCode, r.assignedRouteId, r.projectCode, r.currentRouteId], ["CU", 41, "CU", 41]);
+  // แอปเห็นค่าที่ตัวเองเลือกเป็นค่าที่กำหนด — ไม่สลับไปที่อื่น
+  const st = (await (await app.request("/api/station/device/state", { headers: { "x-api-key": apiKey, "x-device-key": reg.device_key, "x-project-code": "CU", "x-route-id": "41" } })).json()) as {
+    assigned_project_code: string;
+    assigned_route_id: number;
+  };
+  assert.deepEqual([st.assigned_project_code, st.assigned_route_id], ["CU", 41]);
+  const logs = await db.select().from(s.auditLogs).where(eq(s.auditLogs.entityId, reg.device_id));
+  assert.ok(logs.some((l) => l.detail?.includes("คนขับเลือกในแอป") && l.detail.includes("เส้นทาง (ไม่กำหนด) → 41")));
+
+  await db.update(s.appInstalls).set({ disabledAt: new Date() }).where(eq(s.appInstalls.id, reg.device_id));
+  assert.equal((await choose({ project_code: "CU", route_id: 41 })).status, 403);
+});
