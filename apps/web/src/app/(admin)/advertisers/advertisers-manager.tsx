@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { ListSearch, matchesQuery } from "../list-search";
 
 import type { AdvertiserListItem as Advertiser } from "@/server/advertisers";
 
@@ -16,6 +17,9 @@ export function AdvertisersManager({ advertisers, canEdit }: { advertisers: Adve
   const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // ค้นหาตามชื่อหรือรหัสโครงการ (AD-140)
+  const [query, setQuery] = useState("");
+  const shown = advertisers.filter((a) => matchesQuery(query, a.name, a.projectCode, a.isEvt ? "ประกาศระบบ EVT" : null));
 
   async function call(url: string, method: string, body: unknown) {
     setBusy(true);
@@ -67,11 +71,16 @@ export function AdvertisersManager({ advertisers, canEdit }: { advertisers: Adve
         </p>
       )}
 
+      {advertisers.length > 0 && (
+        <ListSearch value={query} onChange={setQuery} placeholder="ค้นหาผู้ลงโฆษณาหรือรหัสโครงการ" shown={shown.length} total={advertisers.length} unit="ราย" />
+      )}
       {advertisers.length === 0 ? (
         <p className="text-sm text-gray-500">ยังไม่มีผู้ลงโฆษณา</p>
+      ) : shown.length === 0 ? (
+        <p className="text-sm text-gray-500">ไม่พบผู้ลงโฆษณาที่ตรงกับ &quot;{query.trim()}&quot;</p>
       ) : (
         <ul className="divide-y divide-gray-100 rounded-2xl border border-gray-100 bg-white shadow-sm">
-          {advertisers.map((a) => (
+          {shown.map((a) => (
             <li key={a.id} className="flex flex-wrap items-center gap-2 px-4 py-3">
               {editing?.id === a.id ? (
                 <form

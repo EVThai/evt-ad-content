@@ -1,4 +1,4 @@
-// เครื่องที่ติดตั้งแอป StationAnnouncer (AD-127, AD-134) — ดู · ตั้งชื่อ · กำหนดโครงการ/เส้นทาง · สั่งอัพเดตโฆษณา · ปิดใช้
+// เครื่องที่ติดตั้งแอป StationAnnouncer (AD-127, AD-134) — ดู · ตั้งชื่อ · กำหนดโครงการ/เส้นทาง · สั่งอัพเดตโฆษณา · ปิดใช้ · ลบ (AD-141)
 // super_admin ทุกเครื่อง · project_admin เฉพาะเครื่องของโครงการที่ดูแล (โครงการที่กำหนดให้ หรือที่ขอโฆษณาล่าสุด) และกำหนดได้เฉพาะโครงการตัวเอง
 import { and, desc, eq, inArray, or } from "drizzle-orm";
 import { Hono } from "hono";
@@ -96,6 +96,23 @@ export const adminAppInstallRoutes = new Hono<AdminEnv>()
     if (!cur) return c.json({ error: "not_found" }, 404);
     await getDb().update(s.appInstalls).set({ adsRefreshAt: new Date() }).where(eq(s.appInstalls.id, cur.id));
     await audit({ userId: me.id, action: "update", entity: "app_install", entityId: cur.id, detail: "สั่งอัพเดตโฆษณา" });
+    return c.json({ ok: true });
+  })
+
+  // ลบออกจากรายการ (AD-141) — key ของเครื่องใช้ไม่ได้ทันที · แอปที่ยังเปิดอยู่จะลงทะเบียนกลับมาเป็นเครื่องใหม่ในการถามครั้งถัดไป
+  // (ไม่ต้องการให้กลับมา = ปิดใช้แทน) · ประกาศฉุกเฉินที่เคยเลือกเครื่องนี้ไว้ก็แค่ไม่มีเครื่องให้ขึ้น
+  .delete("/:id", async (c) => {
+    const me = c.get("user");
+    const cur = await findVisible(me, c.req.param("id"));
+    if (!cur) return c.json({ error: "not_found" }, 404);
+    await getDb().delete(s.appInstalls).where(eq(s.appInstalls.id, cur.id));
+    await audit({
+      userId: me.id,
+      action: "delete",
+      entity: "app_install",
+      entityId: cur.id,
+      detail: `ลบเครื่อง ${cur.label ?? cur.model ?? cur.installId.slice(0, 8)}${cur.projectCode ? ` (${cur.projectCode})` : ""}`,
+    });
     return c.json({ ok: true });
   })
 

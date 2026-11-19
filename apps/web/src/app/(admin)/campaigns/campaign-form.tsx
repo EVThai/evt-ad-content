@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { CampaignKind, CampaignStatus } from "@evt/ad-shared";
 import type { CampaignInput } from "@/server/campaigns";
+import { SearchSelect } from "../search-select";
 import { DAY_LABELS, KIND_LABELS } from "./labels";
 
 type Options = {
@@ -91,50 +92,50 @@ export function CampaignForm({
           </label>
           <label className="block">
             <span className="text-sm font-medium">ประเภท</span>
-            <select value={v.kind} disabled={!!id} onChange={(e) => changeKind(e.target.value as CampaignKind)} className={input}>
-              {kinds.map((k) => (
-                <option key={k} value={k}>
-                  {KIND_LABELS[k]}
-                </option>
-              ))}
-            </select>
+            <SearchSelect
+              value={v.kind}
+              disabled={!!id}
+              onChange={(k) => changeKind(k as CampaignKind)}
+              options={kinds.map((k) => ({ value: k, label: KIND_LABELS[k] }))}
+              className={input}
+            />
           </label>
           {v.kind === "project_pr" && (
             <label className="block">
               <span className="text-sm font-medium">โครงการเจ้าของ</span>
-              <select required value={v.ownerProjectCode ?? ""} onChange={(e) => set("ownerProjectCode", e.target.value || null)} className={input}>
-                <option value="">— เลือก —</option>
-                {options.projects.map((p) => (
-                  <option key={p.code} value={p.code}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
+              <SearchSelect
+                required
+                value={v.ownerProjectCode ?? ""}
+                onChange={(x) => set("ownerProjectCode", x || null)}
+                emptyLabel="— เลือก —"
+                options={options.projects.map((p) => ({ value: p.code, label: `${p.name} (${p.code})` }))}
+                className={input}
+              />
             </label>
           )}
           {v.kind === "network_ad" && (
             <label className="block">
               <span className="text-sm font-medium">ผู้ลงโฆษณา</span>
-              <select required value={v.advertiserId ?? ""} onChange={(e) => set("advertiserId", e.target.value || null)} className={input}>
-                <option value="">— เลือก —</option>
-                {options.advertisers.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
-              </select>
+              <SearchSelect
+                required
+                value={v.advertiserId ?? ""}
+                onChange={(x) => set("advertiserId", x || null)}
+                emptyLabel="— เลือก —"
+                options={options.advertisers.map((a) => ({ value: a.id, label: a.name }))}
+                className={input}
+              />
             </label>
           )}
           <label className="block">
             <span className="text-sm font-medium">หมวด{v.kind === "network_ad" ? "" : " (ไม่บังคับ)"}</span>
-            <select required={v.kind === "network_ad"} value={v.categoryCode ?? ""} onChange={(e) => set("categoryCode", e.target.value || null)} className={input}>
-              <option value="">— ไม่ระบุ —</option>
-              {options.categories.map((c) => (
-                <option key={c.code} value={c.code}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
+            <SearchSelect
+              required={v.kind === "network_ad"}
+              value={v.categoryCode ?? ""}
+              onChange={(x) => set("categoryCode", x || null)}
+              emptyLabel="— ไม่ระบุ —"
+              options={options.categories.map((c) => ({ value: c.code, label: c.name }))}
+              className={input}
+            />
           </label>
         </div>
 
