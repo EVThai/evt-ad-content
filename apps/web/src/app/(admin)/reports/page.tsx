@@ -3,6 +3,7 @@ import { bangkokYmd, listCampaigns } from "@/server/campaigns";
 import { listProjects } from "@/server/projects";
 import { REPORT_GROUPS, playReport, reportQuerySchema, type ReportGroup } from "@/server/reports";
 import { requireSection } from "../section";
+import { SearchSelect } from "../search-select";
 
 const GROUP_LABELS: Record<ReportGroup, string> = { campaign: "แคมเปญ", project: "โครงการ", device: "อุปกรณ์", day: "วัน" };
 const input = "mt-1 w-full rounded-xl border border-gray-300 px-3 py-2";
@@ -47,35 +48,27 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
         </label>
         <label className="block text-sm">
           <span className="font-medium">แยกตาม</span>
-          <select name="groupBy" defaultValue={raw.groupBy} className={input}>
-            {REPORT_GROUPS.map((g) => (
-              <option key={g} value={g}>
-                {GROUP_LABELS[g]}
-              </option>
-            ))}
-          </select>
+          <SearchSelect name="groupBy" defaultValue={raw.groupBy} options={REPORT_GROUPS.map((g) => ({ value: g, label: GROUP_LABELS[g] }))} className={input} />
         </label>
         <label className="block text-sm">
           <span className="font-medium">แคมเปญ</span>
-          <select name="campaignId" defaultValue={raw.campaignId ?? ""} className={input}>
-            <option value="">ทั้งหมด</option>
-            {campaigns.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
+          <SearchSelect
+            name="campaignId"
+            defaultValue={raw.campaignId ?? ""}
+            emptyLabel="ทั้งหมด"
+            options={campaigns.map((c) => ({ value: c.id, label: c.name }))}
+            className={input}
+          />
         </label>
         <label className="block text-sm">
           <span className="font-medium">โครงการ</span>
-          <select name="projectCode" defaultValue={raw.projectCode ?? ""} className={input}>
-            <option value="">ทั้งหมด</option>
-            {projects.map((p) => (
-              <option key={p.code} value={p.code}>
-                {p.name}
-              </option>
-            ))}
-          </select>
+          <SearchSelect
+            name="projectCode"
+            defaultValue={raw.projectCode ?? ""}
+            emptyLabel="ทั้งหมด"
+            options={projects.map((p) => ({ value: p.code, label: `${p.name} (${p.code})` }))}
+            className={input}
+          />
         </label>
         <div className="flex items-end gap-2">
           <button type="submit" className="rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-dark">

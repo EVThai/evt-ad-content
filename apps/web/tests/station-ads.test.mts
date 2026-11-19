@@ -358,3 +358,18 @@ test("ประกาศฉุกเฉินแนบรูป/วิดีโ�
   assert.equal((await admin(`/${id}/cancel`)).status, 200);
   assert.equal((await get(new URL(e.media.url).pathname, apiKey)).status, 404);
 });
+
+test("ลบเครื่องแอปออกจากรายการ (AD-141): key ใช้ไม่ได้ทันที · แอปลงทะเบียนกลับมาเป็นเครื่องใหม่ได้", async () => {
+  const { apiKey } = await issueKey("แอปลบเครื่อง");
+  const register = async () =>
+    (await (await app.request("/api/station/devices/register", { method: "POST", headers: { "x-api-key": apiKey, "content-type": "application/json" }, body: JSON.stringify({ install_id: "33333333-4444-4555-8666-777777777777" }) })).json()) as { device_id: string; device_key: string };
+  const d = await register();
+  const del = (id: string) => app.request(`/api/admin/app-installs/${id}`, { method: "DELETE", headers: { cookie: adminCookie } });
+  assert.equal((await del(d.device_id)).status, 200);
+  assert.equal((await del(d.device_id)).status, 404);
+  assert.equal((await app.request("/api/station/device/state", { headers: { "x-api-key": apiKey, "x-device-key": d.device_key } })).status, 401);
+  const again = await register();
+  assert.notEqual(again.device_id, d.device_id);
+  const logs = await db.select().from(s.auditLogs).where(eq(s.auditLogs.entityId, d.device_id));
+  assert.ok(logs.some((l: any) => l.action === "delete"));
+});

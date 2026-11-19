@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { APP_SILENT_HOURS } from "@evt/ad-shared";
 import type { AppInstallItem } from "@/server/routes/admin-app-installs";
+import { SearchSelect } from "../search-select";
 
 type ProjectOption = { code: string; name: string };
 type RouteOption = { id: number; projectCode: string; name: string };
@@ -15,7 +16,11 @@ const field = "rounded-xl border border-gray-300 bg-white px-2 py-1 focus:border
 const fmt = (iso: string) => new Date(iso).toLocaleString("th-TH", { timeZone: "Asia/Bangkok" });
 
 async function send(url: string, method: string, body?: unknown) {
-  const res = await fetch(url, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+  const res = await fetch(url, {
+    method,
+    headers: body ? { "content-type": "application/json" } : {},
+    body: body ? JSON.stringify(body) : undefined,
+  });
   if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { message?: string }).message ?? "บันทึกไม่สำเร็จ");
   return res.json().catch(() => ({}));
 }
@@ -29,7 +34,9 @@ export function AppInstalls({ installs, projects, routes }: { installs: AppInsta
   async function refreshAll() {
     if (!confirm("สั่งทุกเครื่องให้อัพเดตโฆษณาตอนนี้?")) return;
     try {
-      const r = (await send("/api/admin/app-installs/refresh-ads", "POST")) as { count?: number };
+      const r = (await send("/api/admin/app-installs/refresh-ads", "POST")) as {
+        count?: number;
+      };
       setNotice(`สั่งแล้ว ${r.count ?? 0} เครื่อง — เครื่องที่เปิดแอปอยู่จะอัพเดตภายใน ~1 นาที`);
       router.refresh();
     } catch (e) {
@@ -48,8 +55,8 @@ export function AppInstalls({ installs, projects, routes }: { installs: AppInsta
         )}
       </div>
       <p className="mt-1 text-gray-500">
-        แอปลงทะเบียนเองตอนเปิดครั้งแรกและถามคำสั่งทุก ~1 นาทีขณะเปิดอยู่ · กำหนดโครงการ = ล็อกโครงการในแอป · กำหนดเส้นทาง = แอปเปิดเส้นทางนั้นให้ (คนขับเปลี่ยนเส้นทางในโครงการเองได้) ·
-        ประกาศฉุกเฉินของโครงการขึ้นเต็มจอพร้อมเสียง · ไม่ได้ติดต่อเกิน {APP_SILENT_HOURS} ชม. = เงียบ
+        แอปลงทะเบียนเองตอนเปิดครั้งแรกและถามคำสั่งทุก ~1 นาทีขณะเปิดอยู่ · กำหนดโครงการ = ล็อกโครงการในแอป · กำหนดเส้นทาง = แอปเปิดเส้นทางนั้นให้ (คนขับเปลี่ยนเส้นทางในโครงการเองได้)
+        · ประกาศฉุกเฉินของโครงการขึ้นเต็มจอพร้อมเสียง · ไม่ได้ติดต่อเกิน {APP_SILENT_HOURS} ชม. = เงียบ
       </p>
       {silent > 0 && <p className="mt-2 text-amber-700">เงียบ {silent} เครื่อง</p>}
       {notice && (
@@ -99,6 +106,20 @@ function InstallRow({
     setBusy(false);
   }
 
+  const del = (
+    <button
+      type="button"
+      className={`${btn} text-red-700`}
+      disabled={busy}
+      onClick={() =>
+        confirm(
+          'ลบเครื่องนี้ออกจากรายการ?\n\nถ้าแอปบนเครื่องยังเปิดอยู่ จะลงทะเบียนกลับมาเป็นเครื่องใหม่ภายใน ~1 นาที (ชื่อ/โครงการที่กำหนดไว้จะหาย) — ถ้าไม่ต้องการให้กลับมา ใช้ "ปิดใช้" แทน',
+        ) && run("DELETE", base)
+      }
+    >
+      ลบ
+    </button>
+  );
   const projectRoutes = routes.filter((r) => r.projectCode === i.assignedProjectCode);
   return (
     <li className={`space-y-2 py-3 ${i.disabled ? "text-gray-400" : ""}`}>
@@ -131,53 +152,53 @@ function InstallRow({
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex items-center gap-1">
             โครงการ
-            <select
+            <SearchSelect
               value={i.assignedProjectCode ?? ""}
               disabled={busy || i.disabled}
-              onChange={(e) => run("PATCH", base, { assignedProjectCode: e.target.value || null })}
-              className={field}
-            >
-              <option value="">— คนขับเลือกเอง —</option>
-              {projects.map((p) => (
-                <option key={p.code} value={p.code}>
-                  {p.name} ({p.code})
-                </option>
-              ))}
-            </select>
+              onChange={(x) => run("PATCH", base, { assignedProjectCode: x || null })}
+              emptyLabel="— คนขับเลือกเอง —"
+              options={projects.map((p) => ({
+                value: p.code,
+                label: `${p.name} (${p.code})`,
+              }))}
+              className={`${field} w-72`}
+            />
           </label>
           <label className="flex items-center gap-1">
             เส้นทาง
-            <select
-              value={i.assignedRouteId ?? ""}
+            <SearchSelect
+              value={i.assignedRouteId != null ? String(i.assignedRouteId) : ""}
               disabled={busy || i.disabled || !i.assignedProjectCode}
-              onChange={(e) => run("PATCH", base, { assignedRouteId: e.target.value ? Number(e.target.value) : null })}
-              className={field}
-            >
-              <option value="">— ไม่กำหนด —</option>
-              {projectRoutes.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name}
-                </option>
-              ))}
-            </select>
+              onChange={(x) => run("PATCH", base, { assignedRouteId: x ? Number(x) : null })}
+              emptyLabel="— ไม่กำหนด —"
+              options={projectRoutes.map((r) => ({
+                value: String(r.id),
+                label: r.name,
+              }))}
+              className={`${field} w-56`}
+            />
           </label>
           <button type="button" className={btn} disabled={busy || i.disabled} onClick={() => run("POST", `${base}/refresh-ads`)}>
             สั่งอัพเดตโฆษณา
           </button>
           {i.adsRefreshAt && <span className="text-xs text-gray-400">สั่งล่าสุด {fmt(i.adsRefreshAt)}</span>}
-          <button
-            type="button"
-            className={`${btn} ml-auto ${i.disabled ? "" : "text-red-700"}`}
-            disabled={busy}
-            onClick={() =>
-              (i.disabled || confirm("ปิดใช้เครื่องนี้? แอปจะไม่ได้โฆษณาและคำสั่งจนกว่าจะเปิดใช้อีกครั้ง")) && run("PATCH", base, { disabled: !i.disabled })
-            }
-          >
-            {i.disabled ? "เปิดใช้" : "ปิดใช้"}
-          </button>
+          <div className="ml-auto flex gap-2">
+            <button
+              type="button"
+              className={`${btn} ${i.disabled ? "" : "text-red-700"}`}
+              disabled={busy}
+              onClick={() => (i.disabled || confirm("ปิดใช้เครื่องนี้? แอปจะไม่ได้โฆษณาและคำสั่งจนกว่าจะเปิดใช้อีกครั้ง")) && run("PATCH", base, { disabled: !i.disabled })}
+            >
+              {i.disabled ? "เปิดใช้" : "ปิดใช้"}
+            </button>
+            {del}
+          </div>
         </div>
       ) : (
-        <p className="text-xs text-gray-400">แอปเวอร์ชันนี้ยังไม่ลงทะเบียน — อัพเดตแอปเป็นเวอร์ชันใหม่เพื่อกำหนดโครงการ/เส้นทางและส่งคำสั่งได้</p>
+        <div className="flex items-center gap-2">
+          <p className="text-xs text-gray-400">แอปเวอร์ชันนี้ยังไม่ลงทะเบียน — อัพเดตแอปเป็นเวอร์ชันใหม่เพื่อกำหนดโครงการ/เส้นทางและส่งคำสั่งได้</p>
+          <div className="ml-auto">{del}</div>
+        </div>
       )}
       {error && (
         <p role="alert" className="text-red-600">

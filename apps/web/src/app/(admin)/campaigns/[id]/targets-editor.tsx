@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import type { DeviceType } from "@evt/ad-shared";
 import type { TargetItem } from "@/server/routes/admin-targets";
 import { DEVICE_TYPE_LABELS } from "../labels";
+import { SearchSelect } from "../../search-select";
 
 type Scope = "project" | "route" | "stop" | "device";
 type Options = {
@@ -124,35 +125,34 @@ export function TargetsEditor({
           >
             <label className="block">
               <span className="text-sm font-medium">โครงการ</span>
-              <select value={project} onChange={(e) => (setProject(e.target.value), setPick(""))} className={input}>
-                {projects.map((p) => (
-                  <option key={p.code} value={p.code}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
+              <SearchSelect
+                value={project}
+                onChange={(x) => (setProject(x), setPick(""))}
+                options={projects.map((p) => ({ value: p.code, label: `${p.name} (${p.code})` }))}
+                className={input}
+              />
             </label>
             <label className="block">
               <span className="text-sm font-medium">ขอบเขต</span>
-              <select value={scope} onChange={(e) => (setScope(e.target.value as Scope), setPick(""))} className={input}>
-                {(Object.keys(SCOPE_LABELS) as Scope[]).map((sc) => (
-                  <option key={sc} value={sc}>
-                    {SCOPE_LABELS[sc]}
-                  </option>
-                ))}
-              </select>
+              <SearchSelect
+                value={scope}
+                onChange={(x) => (setScope(x as Scope), setPick(""))}
+                options={(Object.keys(SCOPE_LABELS) as Scope[]).map((sc) => ({ value: sc, label: SCOPE_LABELS[sc] }))}
+                className={input}
+              />
             </label>
             {scope !== "project" && (
               <label className="block">
                 <span className="text-sm font-medium">{SCOPE_LABELS[scope]}</span>
-                <select required value={pick} onChange={(e) => setPick(e.target.value)} className={input} disabled={!options}>
-                  <option value="">{options ? "— เลือก —" : "กำลังโหลด…"}</option>
-                  {choices.map((ch) => (
-                    <option key={ch.id} value={ch.id}>
-                      {ch.name}
-                    </option>
-                  ))}
-                </select>
+                <SearchSelect
+                  required
+                  value={pick}
+                  onChange={setPick}
+                  disabled={!options}
+                  emptyLabel={options ? "— เลือก —" : "กำลังโหลด…"}
+                  options={choices.map((ch) => ({ value: String(ch.id), label: ch.name }))}
+                  className={input}
+                />
               </label>
             )}
             <div className="sm:col-span-3">

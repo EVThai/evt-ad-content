@@ -7,6 +7,7 @@ import { useRef, useState } from "react";
 import { MEDIA_SPEC, mediaSpecProblems, type MEDIA_LIMITS, type MediaKind, type MediaMeta as Meta, type UploadKind } from "@evt/ad-shared";
 import { FaCloudUploadAlt, FaUpload } from "react-icons/fa";
 import type { MediaListItem } from "@/server/routes/admin-media";
+import { ListSearch, matchesQuery } from "../../list-search";
 
 type Limits = typeof MEDIA_LIMITS;
 
@@ -87,6 +88,9 @@ export function MediaManager({ advertiserId, media, limits }: { advertiserId: st
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // ค้นหาตามชื่อไฟล์หรือชนิด (AD-140)
+  const [query, setQuery] = useState("");
+  const shown = media.filter((m) => matchesQuery(query, m.originalName, m.kind === "image" ? "ภาพ image" : m.kind === "video" ? "วิดีโอ video" : m.kind));
 
   async function upload(file: File) {
     setError(null);
@@ -218,8 +222,13 @@ export function MediaManager({ advertiserId, media, limits }: { advertiserId: st
         )}
       </div>
 
+      {media.length > 0 && (
+        <ListSearch value={query} onChange={setQuery} placeholder="ค้นหาชื่อไฟล์ หรือ ภาพ/วิดีโอ" shown={shown.length} total={media.length} unit="ไฟล์" />
+      )}
       {media.length === 0 ? (
         <p className="text-sm text-gray-500">ยังไม่มีสื่อ</p>
+      ) : shown.length === 0 ? (
+        <p className="text-sm text-gray-500">ไม่พบสื่อที่ตรงกับ &quot;{query.trim()}&quot;</p>
       ) : (
         <div className="overflow-x-auto rounded-2xl border border-gray-100 bg-white shadow-sm">
           <table className="w-full min-w-[640px] text-left text-sm">
@@ -233,7 +242,7 @@ export function MediaManager({ advertiserId, media, limits }: { advertiserId: st
               </tr>
             </thead>
             <tbody>
-              {media.map((m) => (
+              {shown.map((m) => (
                 <tr key={m.id} className="border-b border-gray-100 last:border-0">
                   <td className="max-w-xs truncate px-4 py-3" title={m.originalName}>
                     {m.originalName}

@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { EmergencyItem } from "@/server/routes/admin-emergency";
+import { SearchSelect } from "../search-select";
 
 const input = "mt-1 w-full rounded-xl border border-gray-300 px-3 py-2 focus:border-brand focus:ring-2 focus:ring-brand focus:outline-none";
 const fmt = (iso: string) => new Date(iso).toLocaleString("th-TH", { timeZone: "Asia/Bangkok", dateStyle: "short", timeStyle: "short" });
@@ -127,30 +128,24 @@ export function EmergencyConsole({
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block">
               <span className="text-sm font-medium">โครงการ</span>
-              <select
+              <SearchSelect
                 value={projectCode}
-                onChange={(e) => {
-                  setProjectCode(e.target.value);
+                onChange={(x) => {
+                  setProjectCode(x);
                   setPicked([]);
                 }}
+                options={projects.map((p) => ({ value: p.code, label: `${p.name} (${p.code})` }))}
                 className={input}
-              >
-                {projects.map((p) => (
-                  <option key={p.code} value={p.code}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
+              />
             </label>
             <label className="block">
               <span className="text-sm font-medium">แสดงนาน</span>
-              <select value={durationMin} onChange={(e) => setDurationMin(Number(e.target.value))} className={input}>
-                {durations.map((d) => (
-                  <option key={d} value={d}>
-                    {durationLabel(d)}
-                  </option>
-                ))}
-              </select>
+              <SearchSelect
+                value={String(durationMin)}
+                onChange={(x) => setDurationMin(Number(x))}
+                options={durations.map((d) => ({ value: String(d), label: durationLabel(d) }))}
+                className={input}
+              />
             </label>
           </div>
           <fieldset>

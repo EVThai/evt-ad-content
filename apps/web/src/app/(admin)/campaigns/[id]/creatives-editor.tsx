@@ -7,6 +7,7 @@ import { FaArrowDown, FaArrowUp } from "react-icons/fa";
 import { ACTIVE_CHANNELS, CHANNEL_MEDIA_KINDS, MEDIA_SPEC, type ActiveChannel, type MediaKind } from "@evt/ad-shared";
 import type { CreativeItem } from "@/server/routes/admin-creatives";
 import { CHANNEL_LABELS } from "../labels";
+import { SearchSelect } from "../../search-select";
 import { ScreenFrame } from "../../screen-frame";
 
 type MediaOption = { id: string; kind: MediaKind; originalName: string };
@@ -111,31 +112,25 @@ export function CreativesEditor({
         >
           <label className="block">
             <span className="text-sm font-medium">ช่องทาง</span>
-            <select
+            <SearchSelect
               value={channel}
-              onChange={(e) => {
-                setChannel(e.target.value as ActiveChannel);
+              onChange={(x) => {
+                setChannel(x as ActiveChannel);
                 setMediaId("");
               }}
+              options={ACTIVE_CHANNELS.map((ch) => ({ value: ch, label: CHANNEL_LABELS[ch] }))}
               className={input}
-            >
-              {ACTIVE_CHANNELS.map((ch) => (
-                <option key={ch} value={ch}>
-                  {CHANNEL_LABELS[ch]}
-                </option>
-              ))}
-            </select>
+            />
           </label>
           <label className="block">
             <span className="text-sm font-medium">สื่อจากคลัง</span>
-            <select value={mediaId} onChange={(e) => setMediaId(e.target.value)} className={input}>
-              <option value="">— ไม่มี (ข้อความอย่างเดียว) —</option>
-              {usable.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.originalName}
-                </option>
-              ))}
-            </select>
+            <SearchSelect
+              value={mediaId}
+              onChange={setMediaId}
+              emptyLabel="— ไม่มี (ข้อความอย่างเดียว) —"
+              options={usable.map((m) => ({ value: m.id, label: m.originalName }))}
+              className={input}
+            />
             {usable.length === 0 && <span className="mt-1 block text-xs text-gray-500">ยังไม่มีสื่อชนิดที่ใช้ได้ — อัปโหลดที่หน้าผู้ลงโฆษณา</span>}
           </label>
           <label className="block sm:col-span-2">
