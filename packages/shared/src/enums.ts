@@ -65,7 +65,7 @@ export const PLAY_PRIORITY = {
 
 /**
  * ประเภทประกาศจากหน้า "ประกาศ" (AD-144) — ทั่วไป หรือฉุกเฉิน 3 ระดับ
- * จอในรถ (ในกรอบป้ายถัดไป): general เล่นในรอบเดียวกับป้ายและโฆษณา · ฉุกเฉินทุกระดับสลับกับป้าย (โฆษณาหยุด) และอ่านออกเสียง
+ * จอในรถ: general เล่นในรอบเดียวกับป้ายและโฆษณา · emergency_low/medium สลับกับป้าย (โฆษณาหยุด) · emergency_high เต็มจอ ไม่มีป้าย/โฆษณา/ปุ่มปิด · ฉุกเฉินอ่านออกเสียง
  */
 export const ANNOUNCEMENT_KINDS = ["general", "emergency_low", "emergency_medium", "emergency_high"] as const;
 export type AnnouncementKind = (typeof ANNOUNCEMENT_KINDS)[number];
