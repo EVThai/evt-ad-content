@@ -1,4 +1,5 @@
-// ประกาศฉุกเฉิน (AD-207) — super_admin ทุกโครงการ · project_admin เฉพาะโครงการที่ดูแล
+// ประกาศ (AD-207, AD-144: ทั่วไป + ฉุกเฉิน 3 ระดับ) — super_admin ทุกโครงการ · project_admin เฉพาะโครงการที่ดูแล
+// สีของแต่ละประเภท: ทุกคนดูได้ · super_admin แก้ได้
 // ส่งแล้ว: (1) ขึ้นใน manifest ของทุกอุปกรณ์ในโครงการทันที (2) FCM ปลุกอุปกรณ์ที่มี token ให้ sync เดี๋ยวนี้
 import { and, desc, eq, gt, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { Hono } from "hono";
@@ -7,7 +8,8 @@ import { getDb, schema } from "@evt/ad-db";
 import { audit } from "../audit";
 import { canAccessProject, requireAdmin, type AdminEnv, type SessionUser } from "../auth";
 import { push, type PushResult } from "../fcm";
-import { MEDIA_LIMITS } from "@evt/ad-shared";
+import { ANNOUNCEMENT_KIND_LABELS, ANNOUNCEMENT_KINDS, MEDIA_LIMITS, type AnnouncementKind } from "@evt/ad-shared";
+import { announcementStyles } from "../manifest";
 import { randomUUID } from "crypto";
 import { storage } from "../r2";
 
@@ -27,6 +29,7 @@ export const EMERGENCY_DURATIONS = [15, 30, 60, 120, 240, 480, 1440] as const;
 
 const sendSchema = z.object({
   projectCode: z.string().min(1).max(50),
+  kind: z.enum(ANNOUNCEMENT_KINDS).default("emergency_high"),
   message: z.string().trim().min(1).max(300),
   durationMin: z
     .number()
@@ -42,8 +45,12 @@ const sendSchema = z.object({
     .default(null),
 });
 
+const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+const stylesSchema = z.partialRecord(z.enum(ANNOUNCEMENT_KINDS), z.object({ bgColor: hex, textColor: hex }));
+
 export type EmergencyItem = {
   id: string;
+  kind: AnnouncementKind;
   projectCode: string;
   projectName: string;
   message: string;
@@ -84,6 +91,7 @@ export async function listEmergencies(u: SessionUser): Promise<EmergencyItem[]> 
   };
   return rows.map(({ e, projectName }) => ({
     id: e.id,
+    kind: e.kind,
     projectCode: e.projectCode,
     projectName,
     message: e.message,
@@ -112,6 +120,32 @@ export const adminEmergencyRoutes = new Hono<AdminEnv>()
   .use(requireAdmin(["super_admin", "project_admin"]))
 
   .get("/", async (c) => c.json({ emergencies: await listEmergencies(c.get("user")) }))
+
+  // สีพื้นหลัง/ตัวหนังสือของแต่ละประเภท (AD-144)
+  .get("/styles", async (c) => c.json({ styles: await announcementStyles(getDb()) }))
+
+  .put("/styles", async (c) => {
+    const me = c.get("user");
+    if (me.role !== "super_admin") return c.json({ error: "forbidden", message: "เฉพาะผู้ดูแลระบบ" }, 403);
+    const parsed = stylesSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: "invalid_body", message: "สีต้องเป็นรูปแบบ #RRGGBB" }, 400);
+    const db = getDb();
+    const before = await announcementStyles(db);
+    const changed: string[] = [];
+    for (const k of ANNOUNCEMENT_KINDS) {
+      const v = parsed.data[k];
+      if (!v) continue;
+      const style = { bgColor: v.bgColor.toUpperCase(), textColor: v.textColor.toUpperCase() };
+      if (style.bgColor === before[k].bgColor && style.textColor === before[k].textColor) continue;
+      await db
+        .insert(s.announcementStyles)
+        .values({ kind: k, ...style, updatedBy: me.id })
+        .onConflictDoUpdate({ target: s.announcementStyles.kind, set: { ...style, updatedBy: me.id, updatedAt: new Date() } });
+      changed.push(`${ANNOUNCEMENT_KIND_LABELS[k]} พื้น ${style.bgColor} ตัวหนังสือ ${style.textColor}`);
+    }
+    if (changed.length) await audit({ userId: me.id, action: "update", entity: "emergency", detail: `สีประกาศ: ${changed.join(" · ")}` });
+    return c.json({ styles: await announcementStyles(db) });
+  })
 
   // ขอ URL อัปโหลดรูป/วิดีโอแนบก่อนส่งประกาศ (AD-137) — ตรงเข้า R2 แบบคลังสื่อ
   .post("/media-url", async (c) => {
@@ -171,6 +205,7 @@ export const adminEmergencyRoutes = new Hono<AdminEnv>()
       .insert(s.emergencyBroadcasts)
       .values({
         projectCode: v.projectCode,
+        kind: v.kind,
         message: v.message,
         routeIds: routeIds.length ? routeIds : null,
         appInstallIds: installIds.length ? installIds : null,
@@ -185,7 +220,7 @@ export const adminEmergencyRoutes = new Hono<AdminEnv>()
       action: "create",
       entity: "emergency",
       entityId: row.id,
-      detail: `${v.projectCode} · ${v.durationMin} นาที · ${targeted ? `เส้นทาง [${routeIds.join(",")}] เครื่อง ${installIds.length}` : "ทั้งโครงการ"} · ${v.message}`,
+      detail: `${ANNOUNCEMENT_KIND_LABELS[v.kind]} · ${v.projectCode} · ${v.durationMin} นาที · ${targeted ? `เส้นทาง [${routeIds.join(",")}] เครื่อง ${installIds.length}` : "ทั้งโครงการ"} · ${v.message}`,
     });
     // ประกาศที่เลือกเส้นทาง/เครื่อง ไปเฉพาะแอปในรถ (ถามทุก ~1 นาที) — ไม่ต้องปลุกจอป้าย
     if (targeted) return c.json({ id: row.id, push: null, targeted: true }, 201);

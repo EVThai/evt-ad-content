@@ -4,9 +4,9 @@
 import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { createMiddleware } from "hono/factory";
-import { getDb, schema } from "@evt/ad-db";
+import { getDb, schema, type Db } from "@evt/ad-db";
 import { randomToken, sha256Hex } from "../crypto";
-import { activeEmergencies, buildStationAds } from "../manifest";
+import { activeEmergencies, announcementStyles, buildStationAds } from "../manifest";
 import { latestAppRelease } from "./admin-app-releases";
 import { storage } from "../r2";
 
@@ -145,19 +145,7 @@ export const stationRoutes = new Hono()
       assigned_project_code: d.assignedProjectCode,
       assigned_route_id: d.assignedRouteId,
       ads_refresh_at: d.adsRefreshAt?.toISOString() ?? null,
-      emergencies: knownProject
-        ? (await activeEmergencies(db, knownProject, new Date(), { routeId: currentRouteId, installId: d.id })).map((e) => ({
-            id: e.id,
-            message: e.message,
-            created_at: e.createdAt,
-            expires_at: e.expiresAt,
-            repeat_every_min: e.repeatEveryMin,
-            // รูป/วิดีโอแนบ (AD-137) — URL อยู่บนโฮสต์ API (ส่ง key) แล้ว redirect ไป R2
-            media: e.media
-              ? { type: e.media.kind, bytes: e.media.bytes, sha256: e.media.sha256, url: `${new URL(c.req.url).origin}/api/station/emergencies/${e.id}/media` }
-              : null,
-          }))
-        : [],
+      ...(await stateAnnouncements(db, knownProject, currentRouteId, d.id, new URL(c.req.url).origin)),
       server_time: new Date().toISOString(),
     });
   })
@@ -221,3 +209,25 @@ export const stationRoutes = new Hono()
     if (!m) return c.json({ error: "not_found" }, 404);
     return c.redirect(await storage.presignDownload(m.key), 302);
   });
+
+/**
+ * ประกาศของเครื่องนี้ (AD-144) — announcements: ทุกประเภท พร้อมสีของประเภท (แอปรุ่นใหม่)
+ * emergencies: เฉพาะฉุกเฉิน รูปแบบเดิม — แอปรุ่นก่อน AD-145 ขึ้นเต็มจอทุกอัน จึงไม่ส่งประกาศทั่วไปให้
+ */
+async function stateAnnouncements(db: Db, project: string | null, routeId: number | null, installId: string, origin: string) {
+  if (!project) return { announcements: [], emergencies: [] };
+  const [rows, styles] = await Promise.all([activeEmergencies(db, project, new Date(), { routeId, installId }), announcementStyles(db)]);
+  const announcements = rows.map((e) => ({
+    id: e.id,
+    kind: e.kind,
+    message: e.message,
+    bg_color: styles[e.kind].bgColor,
+    text_color: styles[e.kind].textColor,
+    created_at: e.createdAt,
+    expires_at: e.expiresAt,
+    repeat_every_min: e.repeatEveryMin,
+    // รูป/วิดีโอแนบ (AD-137) — URL อยู่บนโฮสต์ API (ส่ง key) แล้ว redirect ไป R2
+    media: e.media ? { type: e.media.kind, bytes: e.media.bytes, sha256: e.media.sha256, url: `${origin}/api/station/emergencies/${e.id}/media` } : null,
+  }));
+  return { announcements, emergencies: announcements.filter((a) => a.kind !== "general") };
+}

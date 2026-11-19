@@ -3,12 +3,24 @@
 import { and, eq, gt, inArray, isNull, lte, or } from "drizzle-orm";
 import type { Db } from "@evt/ad-db";
 import { schema } from "@evt/ad-db";
-import { DEVICE_CHANNELS, PLAY_PRIORITY, type DeviceManifest, type ManifestItem } from "@evt/ad-shared";
+import { ANNOUNCEMENT_DEFAULT_STYLES, ANNOUNCEMENT_KINDS, DEVICE_CHANNELS, PLAY_PRIORITY, type AnnouncementKind, type DeviceManifest, type ManifestItem } from "@evt/ad-shared";
 import { sha256Hex } from "./crypto";
 import { dateRange } from "./campaigns";
 import type { DeviceRow } from "./device-auth";
 
 const s = schema;
+
+/** สีของประกาศแต่ละประเภท (AD-144) — ค่าที่ตั้งไว้ทับค่าเริ่มต้น */
+export async function announcementStyles(db: Db): Promise<Record<AnnouncementKind, { bgColor: string; textColor: string }>> {
+  const rows = await db.select().from(s.announcementStyles);
+  const set = new Map(rows.map((r) => [r.kind, r]));
+  return Object.fromEntries(
+    ANNOUNCEMENT_KINDS.map((k) => {
+      const r = set.get(k);
+      return [k, r ? { bgColor: r.bgColor, textColor: r.textColor } : ANNOUNCEMENT_DEFAULT_STYLES[k]];
+    }),
+  ) as Record<AnnouncementKind, { bgColor: string; textColor: string }>;
+}
 
 /** ประกาศฉุกเฉินซ้ำทุกกี่นาทีจนหมดอายุ */
 export const EMERGENCY_REPEAT_MIN = 5;
@@ -34,6 +46,7 @@ export async function activeEmergencies(db: Db, project: string, now = new Date(
     })
     .map((e) => ({
     id: e.id,
+    kind: e.kind,
     message: e.message,
     media: e.mediaR2Key && e.mediaSha256 ? { kind: e.mediaKind!, bytes: e.mediaBytes!, sha256: e.mediaSha256 } : null,
     lang: "th" as const,
@@ -58,7 +71,8 @@ export const creativeDurationMs = (cr: { displayMs: number | null }, m: { kind: 
 
 export async function buildManifest(db: Db, device: DeviceRow, now = new Date()) {
   const project = device.projectCode;
-  const emergencies = await activeEmergencies(db, project, now);
+  // จอป้ายได้เฉพาะประกาศฉุกเฉิน (ประกาศทั่วไป AD-144 เป็นของจอในรถ) — สัญญา manifest ไม่เปลี่ยน
+  const emergencies = (await activeEmergencies(db, project, now)).filter((e) => e.kind !== "general");
   const finalize = (items: ManifestItem[]) => finalizeManifest(device, items, emergencies, now);
 
   // 1) แคมเปญที่อยู่ในช่วงเวลาและอนุมัติแล้ว + มี target ในโครงการของอุปกรณ์

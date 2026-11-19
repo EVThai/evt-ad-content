@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { ANNOUNCEMENT_KIND_LABELS, ANNOUNCEMENT_KINDS, isEmergencyKind, type AnnouncementKind } from "@evt/ad-shared";
 import type { EmergencyItem } from "@/server/routes/admin-emergency";
 import { SearchSelect } from "../search-select";
 
@@ -13,6 +14,19 @@ type PushInfo = { configured: boolean; sent: number; failed: number; devices: nu
 type RouteOption = { id: number; projectCode: string; name: string };
 type DeviceOption = { id: string; name: string; projectCodes: string[] };
 type Target = "project" | "routes" | "devices";
+export type Styles = Record<AnnouncementKind, { bgColor: string; textColor: string }>;
+
+/** ป้ายประเภทประกาศ ในสีของประเภทนั้น */
+export function KindBadge({ kind, styles }: { kind: AnnouncementKind; styles: Styles }) {
+  return (
+    <span
+      className="rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap"
+      style={{ background: styles[kind].bgColor, color: styles[kind].textColor }}
+    >
+      {ANNOUNCEMENT_KIND_LABELS[kind]}
+    </span>
+  );
+}
 
 async function sha256Hex(file: File) {
   const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
@@ -25,8 +39,10 @@ export function EmergencyConsole({
   durations,
   routes,
   devices,
+  styles,
 }: {
   emergencies: EmergencyItem[];
+  styles: Styles;
   projects: { code: string; name: string }[];
   durations: number[];
   routes: RouteOption[];
@@ -34,6 +50,8 @@ export function EmergencyConsole({
 }) {
   const router = useRouter();
   const [projectCode, setProjectCode] = useState(projects[0]?.code ?? "");
+  const [kind, setKind] = useState<AnnouncementKind>("general");
+  const kindLabel = ANNOUNCEMENT_KIND_LABELS[kind];
   const [message, setMessage] = useState("");
   const [durationMin, setDurationMin] = useState(60);
   const [target, setTarget] = useState<Target>("project");
@@ -66,8 +84,11 @@ export function EmergencyConsole({
     const where =
       target === "project"
         ? `ทุกอุปกรณ์ใน${project}`
-        : `${options.filter((o) => picked.includes(o.id)).map((o) => o.name).join(", ")} (${project})`;
-    if (!confirm(`ส่งประกาศฉุกเฉินไปที่ ${where} นาน ${durationLabel(durationMin)}?\n\n"${message}"`)) return;
+        : `${options
+            .filter((o) => picked.includes(o.id))
+            .map((o) => o.name)
+            .join(", ")} (${project})`;
+    if (!confirm(`ส่ง${kindLabel} ไปที่ ${where} นาน ${durationLabel(durationMin)}?\n\n"${message}"`)) return;
     setBusy(true);
     setError(null);
     setResult(null);
@@ -91,6 +112,7 @@ export function EmergencyConsole({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           projectCode,
+          kind,
           message,
           durationMin,
           routeIds: target === "routes" ? picked.map(Number) : [],
@@ -124,7 +146,29 @@ export function EmergencyConsole({
   return (
     <div className="mt-6 space-y-6">
       {projects.length > 0 && (
-        <form onSubmit={send} className="space-y-4 rounded-lg border border-red-200 bg-white p-5">
+        <form onSubmit={send} className="space-y-4 rounded-lg border border-gray-200 bg-white p-5">
+          <fieldset>
+            <legend className="text-sm font-medium">ประเภท</legend>
+            <div className="mt-1 flex flex-wrap gap-2">
+              {ANNOUNCEMENT_KINDS.map((k) => (
+                <label
+                  key={k}
+                  className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-1.5 text-sm ${kind === k ? "border-gray-900 ring-1 ring-gray-900" : "border-gray-300"}`}
+                >
+                  <input type="radio" name="kind" checked={kind === k} onChange={() => setKind(k)} className="sr-only" />
+                  <span className="h-4 w-4 rounded-full border border-gray-300" style={{ background: styles[k].bgColor }} aria-hidden />
+                  {ANNOUNCEMENT_KIND_LABELS[k]}
+                </label>
+              ))}
+            </div>
+            <p className="mt-1 text-xs text-gray-500">
+              {kind === "emergency_high"
+                ? "จอในรถ: ขึ้นเต็มจอ อ่านออกเสียงซ้ำทุก 5 นาที"
+                : isEmergencyKind(kind)
+                  ? "จอในรถ: ขึ้นสลับกับป้ายถัดไปในกรอบเดียวกัน อ่านออกเสียงซ้ำทุก 5 นาที"
+                  : "จอในรถ: ขึ้นสลับกับป้ายถัดไปในกรอบเดียวกัน ไม่อ่านออกเสียง · จอป้ายไม่แสดงประกาศทั่วไป"}
+            </p>
+          </fieldset>
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block">
               <span className="text-sm font-medium">โครงการ</span>
@@ -188,10 +232,16 @@ export function EmergencyConsole({
             {target !== "project" && <p className="mt-1 text-xs text-gray-500">ขึ้นเฉพาะจอในรถ (แอป StationAnnouncer) · จอป้ายไม่ได้ประกาศที่เลือกเส้นทาง/เครื่อง</p>}
           </fieldset>
           <label className="block">
-            <span className="text-sm font-medium">ข้อความ (อ่านออกเสียงด้วย TTS)</span>
+            <span className="text-sm font-medium">ข้อความ{isEmergencyKind(kind) ? " (อ่านออกเสียงด้วย TTS)" : ""}</span>
             <textarea required maxLength={300} rows={3} value={message} onChange={(e) => setMessage(e.target.value)} className={input} />
             <span className="text-xs text-gray-500">{message.length}/300</span>
           </label>
+          {message.trim() && (
+            <div className="rounded-xl px-5 py-4" style={{ background: styles[kind].bgColor, color: styles[kind].textColor }} aria-label="ตัวอย่าง">
+              <p className="text-sm font-semibold opacity-80">{isEmergencyKind(kind) ? "ประกาศฉุกเฉิน" : "ประกาศ"}</p>
+              <p className="mt-1 text-2xl font-semibold whitespace-pre-wrap">{message}</p>
+            </div>
+          )}
           <label className="block">
             <span className="text-sm font-medium">แนบรูปหรือวิดีโอ (ไม่บังคับ)</span>
             <input
@@ -201,10 +251,15 @@ export function EmergencyConsole({
               onChange={(e) => setFile(e.target.files?.[0] ?? null)}
               className="mt-1 block text-sm"
             />
-            <span className="text-xs text-gray-500">ขึ้นเต็มจอในรถพร้อมข้อความและเสียงอ่าน · วิดีโอเล่นวนแบบไม่มีเสียง · จอป้ายแสดงเฉพาะข้อความ</span>
+            <span className="text-xs text-gray-500">แสดงคู่กับข้อความบนจอในรถ · วิดีโอเล่นวนแบบไม่มีเสียง · จอป้ายแสดงเฉพาะข้อความ</span>
           </label>
-          <button type="submit" disabled={busy} className="rounded-xl bg-red-700 px-4 py-2 text-sm font-medium text-white hover:bg-red-800 disabled:opacity-60">
-            {busy ? "กำลังส่ง…" : "ส่งประกาศฉุกเฉิน"}
+          <button
+            type="submit"
+            disabled={busy}
+            className="rounded-xl px-4 py-2 text-sm font-medium hover:opacity-90 disabled:opacity-60"
+            style={{ background: styles[kind].bgColor, color: styles[kind].textColor, boxShadow: "inset 0 0 0 1px rgb(0 0 0 / 0.15)" }}
+          >
+            {busy ? "กำลังส่ง…" : `ส่ง${kindLabel}`}
           </button>
           {result && (
             <p role="status" className="text-sm text-emerald-700">
@@ -228,7 +283,9 @@ export function EmergencyConsole({
             {emergencies.map((e) => (
               <li key={e.id} className="flex flex-wrap items-start gap-3 px-4 py-3 text-sm">
                 <div className="min-w-0 flex-1">
-                  <p className={e.active ? "font-medium" : "text-gray-500"}>{e.message}</p>
+                  <p className={e.active ? "font-medium" : "text-gray-500"}>
+                    <KindBadge kind={e.kind} styles={styles} /> {e.message}
+                  </p>
                   <p className="text-gray-500">
                     {e.projectName} · {e.target}
                     {e.mediaKind && (

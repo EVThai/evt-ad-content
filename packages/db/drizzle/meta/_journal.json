@@ -106,6 +106,13 @@
       "when": 1794997811292,
       "tag": "0014_emergency_media",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1795056858737,
+      "tag": "0015_announcements",
+      "breakpoints": true
     }
   ]
 }
