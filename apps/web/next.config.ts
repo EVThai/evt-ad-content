@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 import path from "path";
 
 const nextConfig: NextConfig = {
+  // E2E (Playwright) รันเซิร์ฟเวอร์อีกตัวพร้อม `pnpm dev` ได้ — ใช้โฟลเดอร์ build แยก (playwright.config.ts ตั้ง NEXT_DIST_DIR)
+  ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
   // package ใน monorepo ส่งออกเป็น TypeScript ตรงๆ — ให้ Next compile ให้
   transpilePackages: ["@evt/ad-shared", "@evt/ad-db"],
   turbopack: { root: path.resolve(__dirname, "../..") },

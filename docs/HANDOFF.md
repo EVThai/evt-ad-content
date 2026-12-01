@@ -22,6 +22,8 @@ pnpm --filter @evt/ad-db seed:dev               # บัญชี local: admin /
 pnpm dev                                          # http://localhost:3010 · API ที่ /api/health
 pnpm check-types
 pnpm test                                         # test ทั้งหมดด้วย PGlite (apps/web/tests/*.test.mts)
+$env:E2E_DATABASE_URL = "postgresql://postgres:<รหัส>@127.0.0.1:5432/evt_ad_content_e2e"
+pnpm --filter @evt/ad-web e2e                     # Playwright (AD-158) · ฐานข้อมูล *_e2e ถูกล้างทุกครั้ง · report: apps/web/e2e/.report
 ```
 
 ตั้งค่า Supabase ครั้งแรก: SQL Editor → `packages/db/scripts/supabase-setup.sql` (แก้รหัสผ่าน `evt_app` ก่อน) → `seed.sql` → `cron.sql` (D-7: Vercel Hobby ใช้ cron ได้วันละครั้ง จึงใช้ pg_cron)
@@ -64,6 +66,7 @@ pnpm --filter @evt/ad-db create-admin
 | audit log — บันทึก | `apps/web/src/server/audit.ts` (`audit()`, `diffChanges`, อายุการเก็บ `AUDIT_RETENTION_DAYS`) |
 | audit log — ค้นหา/CSV/หน้าเว็บ | `server/audit-log.ts` (สิทธิ์ `visibleTo`) · ป้ายชื่อ `server/audit-labels.ts` · route `routes/admin-audit.ts` · หน้า `(admin)/audit/` (ส่วนประวัติ `audit-history.tsx`) |
 | R2 presigned URL / HeadObject | `apps/web/src/server/r2.ts` (route เรียกผ่าน `storage` — test แทนที่ได้) |
+| E2E (Playwright) | `apps/web/playwright.config.ts` · `apps/web/e2e/` (`reset-db.ts` = migration + ข้อมูลตั้งต้น · `auth.setup.ts` = cookie ต่อบทบาท · `helpers.ts` = `pick()` สำหรับ SearchSelect, `solidPng()`) |
 | ทุก route เข้า Hono ที่ | `apps/web/src/app/api/[[...route]]/route.ts` → `src/server/app.ts` |
 
 **ขึ้นระบบจริง:** ทำตาม `docs/DEPLOY.md` (Supabase → R2 → Vercel → evt-office → Station API → cron → ตรวจ → แอป) · ตั้งฐานข้อมูลด้วย `packages/db/scripts/setup-supabase.ts`
@@ -220,3 +223,4 @@ Test (`apps/web/tests/`, รันด้วย PGlite + migration จริง �
 | 2026-11-24 | Claude (กับ Ahanthrik) | แก้ตั้งค่าสัดส่วนจอให้แสดงค่าตามจอจริง (เทียบขนาดจอปัจจุบันกับขนาดแผงจอ) แทนค่าที่บันทึก — หลังลงแอปใหม่เคยโชว์ "ตามเครื่อง" ทั้งที่จอเป็น 16:9 · StationAnnouncer PR #26 · emulator ต้อง grant WRITE_SECURE_SETTINGS ใหม่ทุกครั้งที่ถอนแอป | merge PR #25 + #26 → release 1.0.1 (versionCode 23) |
 | 2026-11-24 | Claude (กับ Ahanthrik) | StationAnnouncer PR #25 + #26 merge แล้ว · build release **1.0.1 (versionCode 23)** จาก main `abd24f8` เซ็นด้วย release key · ทดสอบ emulator: เปิดได้ไม่ crash · ตั้งค่าสัดส่วนเลือก 16:9 ตรงกับจอจริง | ติดตั้ง 1.0.1 บน A07 (สิทธิ์อยู่ต่อถ้าติดตั้งทับ) → ต่อทีวีดูเต็มจอ → อัปโหลดที่หน้าอุปกรณ์ |
 | 2026-12-01 | Claude (กับ Ahanthrik) | AD-155–157 บันทึกการใช้งาน: migration `0017` (ผู้ทำ/โครงการ/ชื่อรายการ/รายการแม่/ค่าเดิม→ใหม่ + index + เติมค่า log เดิม + `purge_audit_logs` + revoke UPDATE/DELETE จาก evt_app) · เมนู `/audit` + ส่วนประวัติในหน้าแคมเปญ/ผู้ลงโฆษณา + การ์ด login ไม่สำเร็จ · บันทึกเครื่องลงทะเบียนเอง/cron/ส่งออก CSV · `pnpm test` 157 ข้อ · migration รันบนฐานข้อมูล local แล้ว | **รัน migration 0017 บน production (`setup-supabase.ts`) ก่อน merge** · ยืนยันอายุการเก็บกับนโยบายองค์กร |
+| 2026-12-01 | Claude (กับ Ahanthrik) | AD-158 Playwright E2E: 26 test ผ่าน (login/redirect/รหัสชั่วคราว/logout, เมนูตามบทบาท 4 บทบาท, อัปโหลดสื่อ → แคมเปญ → อนุมัติ → ตัวอย่างจอในรถ, ประกาศ, บันทึกการใช้งาน) · รันซ้ำ 3 รอบไม่มีผลกระโดด · ฐานข้อมูล `evt_ad_content_e2e` บนเครื่องนี้ · job `e2e` ใน CI (Postgres container) | push แล้วดูว่า job `e2e` ผ่านบน GitHub · test ใหม่ที่แตะ UI ให้เพิ่มใน `apps/web/e2e/` |

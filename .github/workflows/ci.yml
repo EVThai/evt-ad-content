@@ -1,4 +1,4 @@
-# ตรวจทุก push / PR: type-check + test (PGlite — ไม่ต้องมีฐานข้อมูล/R2/secret)
+# ตรวจทุก push / PR: type-check + test (PGlite — ไม่ต้องมีฐานข้อมูล/R2/secret) + E2E (Playwright + Postgres ใน container)
 name: CI
 
 on:
@@ -23,3 +23,47 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm check-types
       - run: pnpm test
+
+  # E2E ด้วย Playwright (AD-158) — Postgres ใน container ของ job นี้เท่านั้น (ฐานข้อมูลถูกล้างทุกครั้ง) · ไม่ใช้ secret
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      E2E_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/evt_ad_content_e2e
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Playwright version
+        id: pw
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        id: pw-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      - if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: pnpm --filter @evt/ad-web exec playwright install --with-deps chromium
+      - if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: pnpm --filter @evt/ad-web exec playwright install-deps chromium
+      - run: pnpm --filter @evt/ad-web e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: |
+            apps/web/e2e/.report
+            apps/web/e2e/.results
+          retention-days: 7
