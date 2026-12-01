@@ -23,7 +23,7 @@ pnpm dev                                          # http://localhost:3010 · API
 pnpm check-types
 pnpm test                                         # test ทั้งหมดด้วย PGlite (apps/web/tests/*.test.mts)
 $env:E2E_DATABASE_URL = "postgresql://postgres:<รหัส>@127.0.0.1:5432/evt_ad_content_e2e"
-pnpm --filter @evt/ad-web e2e                     # Playwright (AD-158) · ฐานข้อมูล *_e2e ถูกล้างทุกครั้ง · report: apps/web/e2e/.report
+pnpm --filter @evt/ad-web e2e                     # Playwright (AD-158) · ทุกรอบเริ่มด้วย db.setup.ts ล้างฐานข้อมูล *_e2e · report: apps/web/e2e/.report · e2e:ui / e2e:reset
 ```
 
 ตั้งค่า Supabase ครั้งแรก: SQL Editor → `packages/db/scripts/supabase-setup.sql` (แก้รหัสผ่าน `evt_app` ก่อน) → `seed.sql` → `cron.sql` (D-7: Vercel Hobby ใช้ cron ได้วันละครั้ง จึงใช้ pg_cron)
@@ -66,7 +66,7 @@ pnpm --filter @evt/ad-db create-admin
 | audit log — บันทึก | `apps/web/src/server/audit.ts` (`audit()`, `diffChanges`, อายุการเก็บ `AUDIT_RETENTION_DAYS`) |
 | audit log — ค้นหา/CSV/หน้าเว็บ | `server/audit-log.ts` (สิทธิ์ `visibleTo`) · ป้ายชื่อ `server/audit-labels.ts` · route `routes/admin-audit.ts` · หน้า `(admin)/audit/` (ส่วนประวัติ `audit-history.tsx`) |
 | R2 presigned URL / HeadObject | `apps/web/src/server/r2.ts` (route เรียกผ่าน `storage` — test แทนที่ได้) |
-| E2E (Playwright) | `apps/web/playwright.config.ts` · `apps/web/e2e/` (`reset-db.ts` = migration + ข้อมูลตั้งต้น · `auth.setup.ts` = cookie ต่อบทบาท · `helpers.ts` = `pick()` สำหรับ SearchSelect, `solidPng()`) |
+| E2E (Playwright) | `apps/web/playwright.config.ts` · `apps/web/e2e/` (`db.setup.ts` → `reset-db.ts` = ล้าง + migration + ข้อมูลตั้งต้น (project แรก ทุกวิธีรันจึงได้ฐานข้อมูลใหม่) · `auth.setup.ts` = cookie ต่อบทบาท · `helpers.ts` = `pick()` สำหรับ SearchSelect, `solidPng()`) |
 | ทุก route เข้า Hono ที่ | `apps/web/src/app/api/[[...route]]/route.ts` → `src/server/app.ts` |
 
 **ขึ้นระบบจริง:** ทำตาม `docs/DEPLOY.md` (Supabase → R2 → Vercel → evt-office → Station API → cron → ตรวจ → แอป) · ตั้งฐานข้อมูลด้วย `packages/db/scripts/setup-supabase.ts`

@@ -1,13 +1,16 @@
-// ล้างและเตรียมฐานข้อมูล E2E ก่อนรัน Playwright ทุกครั้ง (AD-158)
+// ล้างและเตรียมฐานข้อมูล E2E (AD-158) — Playwright เรียกเองก่อนทุกรอบผ่าน db.setup.ts
+// รันเองได้: pnpm --filter @evt/ad-web e2e:reset
 // สร้างฐานข้อมูลถ้ายังไม่มี → ลบทุกตาราง → migration จริงทุกไฟล์ (แบบเดียวกับ tests/helpers/db.mts) → ข้อมูลตั้งต้น
 // ไม่ต่อ Station API / evt-office / R2 / FCM — ข้อมูลโครงการ/สาย/ป้าย ใส่ตรงๆ
 import bcrypt from "bcryptjs";
 import { readdirSync, readFileSync } from "fs";
+import path from "path";
 import { Client } from "pg";
 import { E2E_PASSWORD, E2E_TEMP_USER, E2E_USERS, e2eDatabaseUrl } from "./env";
 
-const MIGRATIONS = new URL("../../../packages/db/drizzle/", import.meta.url);
-const SEED_SQL = new URL("../../../packages/db/scripts/seed.sql", import.meta.url);
+// __dirname (ไม่ใช่ import.meta) — Playwright คอมไพล์ package นี้เป็น CommonJS
+const MIGRATIONS = path.resolve(__dirname, "../../../packages/db/drizzle");
+const SEED_SQL = path.resolve(__dirname, "../../../packages/db/scripts/seed.sql");
 
 async function ensureDatabase(url: string) {
   const u = new URL(url);
@@ -26,7 +29,7 @@ async function ensureDatabase(url: string) {
   }
 }
 
-async function main() {
+export async function resetE2eDb() {
   const url = e2eDatabaseUrl();
   await ensureDatabase(url);
   const db = new Client({ connectionString: url });
@@ -34,7 +37,7 @@ async function main() {
   try {
     await db.query("drop schema if exists public cascade; drop schema if exists drizzle cascade; create schema public;");
     const files = readdirSync(MIGRATIONS).filter((n) => n.endsWith(".sql")).sort();
-    for (const f of files) for (const st of readFileSync(new URL(f, MIGRATIONS), "utf8").split("--> statement-breakpoint")) if (st.trim()) await db.query(st);
+    for (const f of files) for (const st of readFileSync(path.join(MIGRATIONS, f), "utf8").split("--> statement-breakpoint")) if (st.trim()) await db.query(st);
     await db.query(readFileSync(SEED_SQL, "utf8"));
 
     // โครงการ / สาย / ป้าย (ปกติ sync จาก Station API)
@@ -64,7 +67,8 @@ async function main() {
   }
 }
 
-main().catch((e) => {
-  console.error(e instanceof Error ? e.message : e);
-  process.exitCode = 1;
-});
+if (require.main === module)
+  resetE2eDb().catch((e) => {
+    console.error(e instanceof Error ? e.message : e);
+    process.exitCode = 1;
+  });

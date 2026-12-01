@@ -21,8 +21,8 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** combobox ของ SearchSelect — ชื่อที่ได้ยิน = ข้อความใน <label> + ค่าที่เลือกอยู่ จึงจับเฉพาะคำนำหน้า */
 export const combobox = (scope: Page | Locator, label: string) => scope.getByRole("combobox", { name: new RegExp(`^${escapeRe(label)}(\\s|$)`) });
 
-/** ข้อความแจ้งเตือนของฟอร์ม — ข้าม route announcer ของ Next ที่เป็น role="alert" ว่างๆ */
-export const formAlert = (scope: Page | Locator) => scope.getByRole("alert").filter({ hasText: /\S/ });
+/** ข้อความแจ้งเตือนของฟอร์ม — ข้าม route announcer ของ Next (role="alert" ที่ใส่ชื่อหน้าหลังเปลี่ยนหน้าแบบ client) */
+export const formAlert = (scope: Page | Locator) => scope.locator('[role="alert"]:not(#__next-route-announcer__)').filter({ hasText: /\S/ });
 
 /** เลือกค่าใน SearchSelect (combobox พิมพ์ค้นหาได้) — label = ข้อความใน <label> ที่ครอบอยู่ */
 export async function pick(scope: Page | Locator, label: string, option: string | RegExp) {

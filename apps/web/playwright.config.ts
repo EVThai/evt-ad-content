@@ -1,5 +1,5 @@
 // Playwright E2E (AD-158) — ทดสอบส่วนที่ทำงานในเบราว์เซอร์ (อัปโหลด/sha256, ฟอร์ม, workflow, เมนูตามบทบาท)
-// รัน: E2E_DATABASE_URL=... pnpm --filter @evt/ad-web e2e  (reset-db.ts ล้างฐานข้อมูล E2E ก่อนทุกครั้ง)
+// รัน: pnpm --filter @evt/ad-web e2e (ตั้ง E2E_DATABASE_URL ไว้ก่อน) · ทุกรอบเริ่มด้วย db.setup.ts ล้างฐานข้อมูล E2E แล้ว login ทุกบทบาท
 // เซิร์ฟเวอร์: next dev ที่พอร์ต 3011 + โฟลเดอร์ build .next-e2e — เปิดพร้อม `pnpm dev` (3010) ได้
 // ใช้ next dev แม้ใน CI เพราะ production mode ปิดที่เก็บไฟล์ local (.dev-storage) และ E2E ไม่ต่อ R2
 import { defineConfig, devices } from "@playwright/test";
@@ -26,7 +26,8 @@ export default defineConfig({
     screenshot: "only-on-failure",
   },
   projects: [
-    { name: "setup", testMatch: /auth\.setup\.ts/ },
+    { name: "db", testMatch: /db\.setup\.ts/ },
+    { name: "setup", testMatch: /auth\.setup\.ts/, dependencies: ["db"] },
     { name: "chromium", use: { ...devices["Desktop Chrome"], storageState: authFile("admin") }, dependencies: ["setup"] },
   ],
   webServer: {
