@@ -5,7 +5,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { getDb, schema } from "@evt/ad-db";
 import { DEVICE_TYPES, healthOf, type DeviceHealth } from "@evt/ad-shared";
-import { audit } from "../audit";
+import { audit, diffChanges } from "../audit";
 import { canAccessProject, requireAdmin, type AdminEnv, type SessionUser } from "../auth";
 import { randomToken, sha256Hex } from "../crypto";
 import { isUniqueViolation } from "../db-errors";
@@ -159,7 +159,7 @@ export const adminDeviceRoutes = new Hono<AdminEnv>()
       });
     if (!inserted) return c.json({ error: "code_taken", message: "รหัสอุปกรณ์นี้มีอยู่แล้ว" }, 409);
     const [row] = inserted;
-    await audit({ userId: me.id, action: "create", entity: "device", entityId: row.id, detail: `${v.code} · ${v.type} · ${v.projectCode}` });
+    await audit({ userId: me.id, action: "create", entity: "device", entityId: row.id, label: v.code, projectCode: v.projectCode, detail: `${v.code} · ${v.type} · ${v.projectCode}` });
     return c.json({ id: row.id, code: v.code, deviceKey: key }, 201);
   })
 
@@ -182,7 +182,7 @@ export const adminDeviceRoutes = new Hono<AdminEnv>()
       next.vehicleRef !== d.vehicleRef && `รถ ${d.vehicleRef ?? "-"} → ${next.vehicleRef ?? "-"}`,
       next.active !== d.active && (next.active ? "เปิดใช้" : "ปิดใช้"),
     ].filter(Boolean);
-    if (changes.length) await audit({ userId: me.id, action: "update", entity: "device", entityId: d.id, detail: `${d.code} · ${changes.join(" · ")}` });
+    if (changes.length) await audit({ userId: me.id, action: "update", entity: "device", entityId: d.id, label: d.code, projectCode: d.projectCode, changes: diffChanges(d, next), detail: `${d.code} · ${changes.join(" · ")}` });
     return c.json({ ok: true });
   })
 
@@ -205,6 +205,6 @@ export const adminDeviceRoutes = new Hono<AdminEnv>()
     if (!d) return c.json({ error: "not_found" }, 404);
     const { key, keyHash } = newKey();
     await db.update(s.devices).set({ keyHash }).where(eq(s.devices.id, d.id));
-    await audit({ userId: me.id, action: "rotate_key", entity: "device", entityId: d.id, detail: d.code });
+    await audit({ userId: me.id, action: "rotate_key", entity: "device", entityId: d.id, label: d.code, projectCode: d.projectCode, detail: d.code });
     return c.json({ deviceKey: key });
   });

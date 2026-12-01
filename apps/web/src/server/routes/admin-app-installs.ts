@@ -5,7 +5,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { getDb, schema, type Db } from "@evt/ad-db";
 import { APP_SILENT_HOURS } from "@evt/ad-shared";
-import { audit } from "../audit";
+import { audit, diffChanges } from "../audit";
 import { canAccessProject, requireAdmin, type AdminEnv, type SessionUser } from "../auth";
 
 const s = schema;
@@ -86,7 +86,7 @@ export const adminAppInstallRoutes = new Hono<AdminEnv>()
     if (project && !canAccessProject(me, project)) return c.json({ error: "not_found" }, 404);
     const where = and(visible(me), project ? or(eq(s.appInstalls.projectCode, project), eq(s.appInstalls.assignedProjectCode, project)) : undefined);
     const rows = await getDb().update(s.appInstalls).set({ adsRefreshAt: new Date() }).where(where).returning({ id: s.appInstalls.id });
-    await audit({ userId: me.id, action: "update", entity: "app_install", detail: `สั่งอัพเดตโฆษณา ${rows.length} เครื่อง${project ? ` (โครงการ ${project})` : ""}` });
+    await audit({ userId: me.id, action: "update", entity: "app_install", projectCode: project ?? null, detail: `สั่งอัพเดตโฆษณา ${rows.length} เครื่อง${project ? ` (โครงการ ${project})` : ""}` });
     return c.json({ ok: true, count: rows.length });
   })
 
@@ -95,7 +95,7 @@ export const adminAppInstallRoutes = new Hono<AdminEnv>()
     const cur = await findVisible(me, c.req.param("id"));
     if (!cur) return c.json({ error: "not_found" }, 404);
     await getDb().update(s.appInstalls).set({ adsRefreshAt: new Date() }).where(eq(s.appInstalls.id, cur.id));
-    await audit({ userId: me.id, action: "update", entity: "app_install", entityId: cur.id, detail: "สั่งอัพเดตโฆษณา" });
+    await audit({ userId: me.id, action: "update", entity: "app_install", entityId: cur.id, ...installCtx(cur), detail: "สั่งอัพเดตโฆษณา" });
     return c.json({ ok: true });
   })
 
@@ -111,6 +111,7 @@ export const adminAppInstallRoutes = new Hono<AdminEnv>()
       action: "delete",
       entity: "app_install",
       entityId: cur.id,
+      ...installCtx(cur),
       detail: `ลบเครื่อง ${cur.label ?? cur.model ?? cur.installId.slice(0, 8)}${cur.projectCode ? ` (${cur.projectCode})` : ""}`,
     });
     return c.json({ ok: true });
@@ -154,10 +155,27 @@ export const adminAppInstallRoutes = new Hono<AdminEnv>()
     ].filter(Boolean);
     if (changes.length) {
       await db.update(s.appInstalls).set({ label, assignedProjectCode: project, assignedRouteId: route, disabledAt }).where(eq(s.appInstalls.id, cur.id));
-      await audit({ userId: me.id, action: "update", entity: "app_install", entityId: cur.id, detail: changes.join(" · ") });
+      await audit({
+        userId: me.id,
+        action: "update",
+        entity: "app_install",
+        entityId: cur.id,
+        label: label ?? cur.model ?? cur.installId.slice(0, 8),
+        projectCode: project ?? cur.projectCode,
+        changes: diffChanges(
+          { label: cur.label, assignedProjectCode: cur.assignedProjectCode, assignedRouteId: cur.assignedRouteId, disabled: !!cur.disabledAt },
+          { label, assignedProjectCode: project, assignedRouteId: route, disabled: !!disabledAt },
+        ),
+        detail: changes.join(" · "),
+      });
     }
     return c.json({ ok: true });
   });
+
+/** ชื่อ + โครงการของเครื่องสำหรับ audit */
+function installCtx(i: { label: string | null; model: string | null; installId: string; assignedProjectCode: string | null; projectCode: string | null }) {
+  return { label: i.label ?? i.model ?? i.installId.slice(0, 8), projectCode: i.assignedProjectCode ?? i.projectCode };
+}
 
 async function findVisible(u: SessionUser, id: string) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;

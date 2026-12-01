@@ -120,6 +120,13 @@
       "when": 1795073036076,
       "tag": "0016_announcement_schedule",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796114817689,
+      "tag": "0017_audit_log_details",
+      "breakpoints": true
     }
   ]
 }

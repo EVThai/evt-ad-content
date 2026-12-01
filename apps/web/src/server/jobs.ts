@@ -2,6 +2,7 @@
 import { and, eq, inArray, isNull, lt, notInArray, or, sql } from "drizzle-orm";
 import { getDb, schema as s } from "@evt/ad-db";
 import { ensureProjectAdvertiser } from "./advertisers";
+import { purgeAuditLogs } from "./audit";
 import { mediaInUse } from "./manifest";
 import { storage } from "./r2";
 import { stationApi } from "./station-api";
@@ -86,12 +87,13 @@ export async function rollupPlays() {
   return { rows: res.rowCount ?? 0 };
 }
 
-/** ลบ log ดิบที่สรุปแล้วและเก่ากว่า 90 วัน + session หมดอายุ */
+/** ลบ log ดิบที่สรุปแล้วและเก่ากว่า 90 วัน + session หมดอายุ + audit log หมดอายุ (AUDIT_RETENTION_DAYS) */
 export async function purge() {
   const db = getDb();
   const logs = await db.execute(sql`delete from play_logs where started_at < now() - interval '90 days'`);
   const sessions = await db.execute(sql`delete from sessions where expires_at < now()`);
-  return { playLogs: logs.rowCount ?? 0, sessions: sessions.rowCount ?? 0 };
+  const auditLogs = await purgeAuditLogs(db);
+  return { playLogs: logs.rowCount ?? 0, sessions: sessions.rowCount ?? 0, auditLogs };
 }
 
 /** ลบ object ใน R2 ที่ไม่ใช้แล้ว (AD-403) — แถว media_assets ยังอยู่ แค่บันทึก purged_at

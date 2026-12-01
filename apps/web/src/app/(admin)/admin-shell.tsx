@@ -18,6 +18,7 @@ import {
   FaChevronRight,
   FaFolderOpen,
   FaHandshake,
+  FaHistory,
   FaKey,
   FaMapMarkedAlt,
   FaSignOutAlt,
@@ -35,6 +36,7 @@ const ICONS: Record<string, IconType> = {
   devices: FaTv,
   emergency: FaBroadcastTower,
   reports: FaChartBar,
+  audit: FaHistory,
 };
 
 const COLLAPSED_KEY = "evt_ad_sidebar_collapsed";

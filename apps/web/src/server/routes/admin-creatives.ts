@@ -7,7 +7,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { getDb, schema } from "@evt/ad-db";
 import { ACTIVE_CHANNELS, CHANNEL_MEDIA_KINDS, MEDIA_SPEC, type Channel } from "@evt/ad-shared";
-import { audit } from "../audit";
+import { audit, type AuditChanges } from "../audit";
 import { requireAdmin, type AdminEnv, type SessionUser } from "../auth";
 import { EDITABLE_STATUSES, canManage, dateRange, getCampaign, rangeFromDates } from "../campaigns";
 import { storage } from "../r2";
@@ -113,6 +113,7 @@ export const adminCreativeRoutes = new Hono<AdminEnv>()
     if (!parsed.success) return c.json({ error: "invalid_body", message: parsed.error.issues.map((i) => i.message).join(" · ") }, 400);
     const v = parsed.data;
     const db = getDb();
+    let mediaName: string | null = null;
     if (v.mediaId) {
       const [m] = await db
         .select()
@@ -130,6 +131,7 @@ export const adminCreativeRoutes = new Hono<AdminEnv>()
       if (!m) return c.json({ error: "invalid_media", message: "ไม่พบสื่อในคลังของผู้ลงโฆษณาแคมเปญนี้ หรือสื่อยังอัปโหลดไม่เสร็จ" }, 400);
       if (!CHANNEL_MEDIA_KINDS[v.channel].includes(m.kind))
         return c.json({ error: "invalid_media", message: `ช่องทางนี้ใช้สื่อชนิด ${m.kind} ไม่ได้` }, 400);
+      mediaName = m.originalName;
     }
     const [row] = await db
       .insert(s.creatives)
@@ -143,7 +145,14 @@ export const adminCreativeRoutes = new Hono<AdminEnv>()
         sortOrder: sql`(select coalesce(max(${s.creatives.sortOrder}) + 1, 0) from ${s.creatives} where ${s.creatives.campaignId} = ${r.campaign.id})`,
       })
       .returning({ id: s.creatives.id });
-    await audit({ userId: me.id, action: "create", entity: "creative", entityId: row.id, detail: `แคมเปญ ${r.campaign.id} · ${v.channel}` });
+    await audit({
+      userId: me.id,
+      action: "create",
+      entity: "creative",
+      entityId: row.id,
+      label: r.campaign.name, projectCode: r.campaign.ownerProjectCode, parentId: r.campaign.id,
+      detail: `${v.channel} · ${mediaName ?? v.text?.slice(0, 100) ?? "-"}`,
+    });
     return c.json({ id: row.id }, 201);
   })
 
@@ -178,23 +187,28 @@ export const adminCreativeRoutes = new Hono<AdminEnv>()
 
     const set: Partial<typeof s.creatives.$inferInsert> = {};
     const changes: string[] = [];
+    const diff: AuditChanges = {};
     if (v.active !== undefined && v.active !== cur.cr.active) {
       set.active = v.active;
+      diff.active = [cur.cr.active, v.active];
       changes.push(v.active ? "เปิดใช้" : "ปิดใช้");
     }
     if (v.displayMs !== undefined && v.displayMs !== cur.cr.displayMs) {
       set.displayMs = v.displayMs;
+      diff.displayMs = [cur.cr.displayMs, v.displayMs];
       changes.push(`เวลาแสดง ${v.displayMs == null ? "ตามสื่อ" : `${v.displayMs / 1000} วินาที`}`);
     }
     if (start !== now.startDate || end !== now.endDate) {
       // เก็บเฉพาะด้านที่ตั้ง · null = ตามแคมเปญ
       set.startsAt = start ? rangeFromDates(start, null).startsAt : null;
       set.endsAt = end ? rangeFromDates(end, end).endsAt : null;
+      if (start !== now.startDate) diff.startDate = [now.startDate, start];
+      if (end !== now.endDate) diff.endDate = [now.endDate, end];
       changes.push(`ช่วงวันที่ ${start ?? "ตามแคมเปญ"} – ${end ?? "ตามแคมเปญ"}`);
     }
     if (changes.length) {
       await db.update(s.creatives).set(set).where(eq(s.creatives.id, cur.cr.id));
-      await audit({ userId: me.id, action: "update", entity: "creative", entityId: cur.cr.id, detail: changes.join(" · ") });
+      await audit({ userId: me.id, action: "update", entity: "creative", entityId: cur.cr.id, label: r.campaign.name, projectCode: r.campaign.ownerProjectCode, parentId: r.campaign.id, changes: diff, detail: changes.join(" · ") });
     }
     return c.json({ ok: true });
   })
@@ -213,7 +227,10 @@ export const adminCreativeRoutes = new Hono<AdminEnv>()
       return c.json({ error: "invalid_body", message: "รายการไม่ตรงกับชิ้นในแคมเปญ — โหลดหน้าใหม่แล้วลองอีกครั้ง" }, 409);
     await db.transaction(async (tx) => {
       for (const [i, id] of ids.entries()) await tx.update(s.creatives).set({ sortOrder: i }).where(eq(s.creatives.id, id));
-      await audit({ userId: me.id, action: "update", entity: "campaign", entityId: r.campaign.id, detail: "เรียงลำดับสื่อใหม่" }, tx);
+      await audit(
+        { userId: me.id, action: "update", entity: "campaign", entityId: r.campaign.id, label: r.campaign.name, projectCode: r.campaign.ownerProjectCode, detail: "เรียงลำดับสื่อใหม่" },
+        tx,
+      );
     });
     return c.json({ ok: true });
   })
@@ -246,6 +263,6 @@ export const adminCreativeRoutes = new Hono<AdminEnv>()
       .where(and(eq(s.creatives.id, id), eq(s.creatives.campaignId, r.campaign.id)))
       .returning({ id: s.creatives.id });
     if (!res.length) return c.json({ error: "not_found" }, 404);
-    await audit({ userId: me.id, action: "delete", entity: "creative", entityId: id, detail: `แคมเปญ ${r.campaign.id}` });
+    await audit({ userId: me.id, action: "delete", entity: "creative", entityId: id, label: r.campaign.name, projectCode: r.campaign.ownerProjectCode, parentId: r.campaign.id, detail: "ลบสื่อออกจากแคมเปญ" });
     return c.json({ ok: true });
   });

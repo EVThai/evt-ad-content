@@ -5,7 +5,7 @@ import { eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { getDb, schema, type Db } from "@evt/ad-db";
-import { audit } from "../audit";
+import { audit, diffChanges } from "../audit";
 import { isGeneralAdvertiser, listAdvertisers } from "../advertisers";
 import { requireAdmin, type AdminEnv } from "../auth";
 
@@ -31,7 +31,7 @@ export const adminAdvertiserRoutes = new Hono<AdminEnv>()
     const db = getDb();
     if (await nameTaken(db, parsed.data.name)) return c.json({ error: "name_taken", message: "มีผู้ลงโฆษณาชื่อนี้แล้ว" }, 409);
     const [row] = await db.insert(s.advertisers).values({ name: parsed.data.name }).returning();
-    await audit({ userId: c.get("user").id, action: "create", entity: "advertiser", entityId: row.id, detail: row.name });
+    await audit({ userId: c.get("user").id, action: "create", entity: "advertiser", entityId: row.id, label: row.name, detail: row.name });
     return c.json({ advertiser: row }, 201);
   })
 
@@ -48,6 +48,6 @@ export const adminAdvertiserRoutes = new Hono<AdminEnv>()
     if (name !== cur.name && (await nameTaken(db, name, id))) return c.json({ error: "name_taken", message: "มีผู้ลงโฆษณาชื่อนี้แล้ว" }, 409);
     await db.update(s.advertisers).set({ name, active }).where(eq(s.advertisers.id, id));
     const changes = [name !== cur.name && `ชื่อ ${cur.name} → ${name}`, active !== cur.active && (active ? "เปิดใช้" : "ปิดใช้")].filter(Boolean);
-    if (changes.length) await audit({ userId: c.get("user").id, action: "update", entity: "advertiser", entityId: id, detail: changes.join(" · ") });
+    if (changes.length) await audit({ userId: c.get("user").id, action: "update", entity: "advertiser", entityId: id, label: name, projectCode: cur.projectCode, changes: diffChanges(cur, { name, active }), detail: changes.join(" · ") });
     return c.json({ ok: true });
   });

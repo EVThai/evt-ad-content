@@ -38,6 +38,10 @@ try {
     "grant usage, select on all sequences in schema public to evt_app",
     "alter default privileges in schema public grant select, insert, update, delete on tables to evt_app",
     "alter default privileges in schema public grant usage, select on sequences to evt_app",
+    // audit log แก้/ลบย้อนหลังไม่ได้ — ลบตามอายุผ่านฟังก์ชัน purge_audit_logs (security definer, migration 0017)
+    "revoke update, delete, truncate on audit_logs from evt_app",
+    "revoke all on function public.purge_audit_logs(integer, integer) from public",
+    "grant execute on function public.purge_audit_logs(integer, integer) to evt_app",
   ])
     await q(sql);
   console.log(`✓ บัญชี evt_app (${!exists ? "สร้างใหม่" : resetPassword ? "เปลี่ยนรหัสผ่าน" : "มีอยู่แล้ว ไม่เปลี่ยนรหัส"})`);

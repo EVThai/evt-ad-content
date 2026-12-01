@@ -5,7 +5,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { getDb, schema } from "@evt/ad-db";
 import { ensureEvtAdvertiser, ensureProjectAdvertiser, isGeneralAdvertiser } from "../advertisers";
-import { audit } from "../audit";
+import { audit, diffChanges } from "../audit";
 import { requireAdmin, type AdminEnv, type SessionUser } from "../auth";
 import {
   EDITABLE_STATUSES,
@@ -82,7 +82,15 @@ export const adminCampaignRoutes = new Hono<AdminEnv>()
       .insert(s.campaigns)
       .values({ ...inputToRow(v), status: "draft", createdBy: me.id })
       .returning({ id: s.campaigns.id });
-    await audit({ userId: me.id, action: "create", entity: "campaign", entityId: row.id, detail: `${parsed.data.kind} · ${parsed.data.name}` });
+    await audit({
+      userId: me.id,
+      action: "create",
+      entity: "campaign",
+      entityId: row.id,
+      label: v.name,
+      projectCode: v.ownerProjectCode,
+      detail: `${parsed.data.kind} · ${parsed.data.name}`,
+    });
     return c.json({ id: row.id }, 201);
   })
 
@@ -102,9 +110,19 @@ export const adminCampaignRoutes = new Hono<AdminEnv>()
 
     const v = await resolveAdvertiser(db, parsed.data);
     const before = rowToInput(cur);
-    const changed = (Object.keys(before) as (keyof CampaignInput)[]).filter((k) => before[k] !== v[k]);
+    const changes = diffChanges(before, v, Object.keys(before) as (keyof CampaignInput)[]);
     await db.update(s.campaigns).set(inputToRow(v)).where(eq(s.campaigns.id, cur.id));
-    if (changed.length) await audit({ userId: me.id, action: "update", entity: "campaign", entityId: cur.id, detail: `แก้ ${changed.join(", ")}` });
+    if (changes)
+      await audit({
+        userId: me.id,
+        action: "update",
+        entity: "campaign",
+        entityId: cur.id,
+        label: v.name,
+        projectCode: v.ownerProjectCode,
+        changes,
+        detail: `แก้ ${Object.keys(changes).join(", ")}`,
+      });
     return c.json({ ok: true });
   })
 
@@ -162,7 +180,16 @@ export const adminCampaignRoutes = new Hono<AdminEnv>()
         }
         const auditAction = action === "approve" ? "approve" : action === "reject" ? "reject" : "update";
         await audit(
-          { userId: me.id, action: auditAction, entity: "campaign", entityId: cur.id, detail: `${cur.status} → ${to}${note ? ` · ${note}` : ""}` },
+          {
+            userId: me.id,
+            action: auditAction,
+            entity: "campaign",
+            entityId: cur.id,
+            label: cur.name,
+            projectCode: cur.ownerProjectCode,
+            changes: { status: [cur.status, to] },
+            detail: `${cur.status} → ${to}${note ? ` · ${note}` : ""}`,
+          },
           tx,
         );
       });
@@ -181,6 +208,6 @@ export const adminCampaignRoutes = new Hono<AdminEnv>()
     if (!canManage(me, cur)) return c.json({ error: "forbidden", message: "คุณลบแคมเปญนี้ไม่ได้" }, 403);
     if (cur.status !== "draft") return c.json({ error: "not_deletable", message: "ลบได้เฉพาะร่าง — แคมเปญอื่นใช้ปิด/จบแทน" }, 409);
     await getDb().delete(s.campaigns).where(eq(s.campaigns.id, cur.id));
-    await audit({ userId: me.id, action: "delete", entity: "campaign", entityId: cur.id, detail: cur.name });
+    await audit({ userId: me.id, action: "delete", entity: "campaign", entityId: cur.id, label: cur.name, projectCode: cur.ownerProjectCode, detail: cur.name });
     return c.json({ ok: true });
   });

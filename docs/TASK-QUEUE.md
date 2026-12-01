@@ -4,7 +4,7 @@
 สถานะ: **รอเริ่ม** · **กำลังทำ** · **รอตัดสินใจ** · **เสร็จ** · **พัก**
 ขนาด: S ≤ 0.5 วัน · M 1–2 วัน · L 3–5 วัน
 
-อัปเดตล่าสุด: 2026-11-17
+อัปเดตล่าสุด: 2026-12-01
 
 ## เฟส 0 — Foundation (เป้าหมาย 28 พ.ย. 2026)
 
@@ -39,6 +39,9 @@
 | AD-113 | ปิดช่อง: `GET /device/media/:id` ต้องเป็นสื่อที่อยู่ใน manifest ของอุปกรณ์นั้น | S | — | เสร็จ | 2026-11-17 · สร้าง manifest แล้วตรวจว่ามี mediaId นี้ ไม่มี = 404 · `tests/device.test.mts` |
 | AD-114 | ปิดช่อง: `POST /device/play-logs` กรอง creative ที่ไม่มีอยู่ก่อน insert | S | — | เสร็จ | 2026-11-17 · รับเฉพาะ creative ที่แคมเปญ target โครงการของอุปกรณ์ · ตอบ `{accepted, rejected[clientLogId]}` (`PlayLogBatchResponse` ใน shared) — แอปลบ rejected ได้ · `tests/device.test.mts` |
 | AD-115 | Test อัตโนมัติของ `buildManifest` (pglite) ใน CI | M | — | เสร็จ | 2026-11-17 · `pnpm test` (node:test + PGlite) 30 ข้อ: manifest 16, auth 7, device 7 · แทน smoke script เดิม · ลองทำโค้ดเสียแล้ว test จับได้ · CI `.github/workflows/ci.yml` (ยังไม่เคยรันบน GitHub) |
+| AD-157 | ส่วน "ประวัติ" ท้ายหน้าแคมเปญ/ผู้ลงโฆษณา (รวมรายการลูก) + การ์ดหน้าแรก "เข้าสู่ระบบไม่สำเร็จใน 24 ชม." (ผู้ดูแลระบบ) | S | AD-156 | เสร็จ | ขอโดย Ahanthrik 2026-12-01 · `(admin)/audit/audit-history.tsx` · 10 รายการล่าสุด + "ดูทั้งหมด" ไป `/audit?entityId=` |
+| AD-156 | เมนู "บันทึกการใช้งาน" `/audit`: ตัวกรอง (วันที่/ผู้ใช้/โครงการ/ประเภท/การกระทำ/ผู้ทำ/คำค้น/ซ่อน login) · ค่าเดิม → ค่าใหม่ · แบ่งหน้า cursor · CSV (การส่งออกถูกบันทึก) | M | AD-155 | เสร็จ | ขอโดย Ahanthrik 2026-12-01 · `GET /api/admin/audit`, `/users`, `/export.csv` · super_admin เห็นทั้งหมด · project_admin เห็นโครงการตัวเอง + แคมเปญที่ตัวเองเห็น + สิ่งที่ตัวเองทำ · sales/ad_approver ไม่มีเมนู · `tests/audit.test.mts` |
+| AD-155 | audit log เก็บละเอียดขึ้น: ผู้ทำ (user/system/device), โครงการ, ชื่อรายการ, รายการแม่, ค่าเดิม → ค่าใหม่ (jsonb) · บันทึกจุดที่ขาด (เครื่องลงทะเบียนเอง, cron, ส่งออก CSV) · evt_app แก้/ลบไม่ได้ · ลบตามอายุ (login 180 วัน / อื่นๆ 2 ปี) | M | AD-009 | เสร็จ | ขอโดย Ahanthrik 2026-12-01 · migration `0017` (คอลัมน์ + index + เติมค่าให้ log เดิม + ฟังก์ชัน `purge_audit_logs` security definer + revoke) · `audit()` ตัดฟิลด์ลับออกจาก changes · อายุการเก็บใช้ค่าที่เสนอ (ยังไม่ได้ยืนยันกับนโยบายองค์กร) · **รัน migration 0017 บน production ก่อน merge** |
 | AD-154 | แอป StationAnnouncer: เอาจอแบบเดิมออก ใช้จอแบบ F แบบเดียว · เอาตั้งค่า "รูปแบบจอทีวีในรถ" ออก · แท็บโฆษณาเหลือ "ประกาศในช่องโฆษณา แสดงนาน" | S | AD-153 | เสร็จ | ขอโดย Ahanthrik 2026-11-24 · StationAnnouncer PR #23 → เข้า main ผ่าน PR #24 · release 1.0.0 (versionCode 22) |
 | AD-153 | แอป StationAnnouncer: ตั้งค่า "สัดส่วนจอทีวี" (ตามเครื่อง/20:9/16:9/4:3) ตั้งความละเอียดมือถือให้เท่าทีวี ภาพ mirror เต็มจอ · ต้อง grant WRITE_SECURE_SETTINGS ผ่าน adb ครั้งเดียวต่อเครื่อง | M | AD-152 | เสร็จ | ขอโดย Ahanthrik 2026-11-24 (จอในรถมีแถบดำบนล่าง) · StationAnnouncer PR #22 · release 1.0.0 (versionCode 22) · ใช้ได้บน Galaxy A07 (SM-A076B, Android 16) |
 | AD-152 | แอป StationAnnouncer: จอแบบ F ปรับช่องโฆษณาให้พอดีโฆษณา 16:9 ตามความสูงจอ (จอ 2400×1080 ไม่มีขอบขาวข้างโฆษณา) · รายการป้ายได้ความกว้างที่เหลือ | S | AD-151 | เสร็จ | ขอโดย Ahanthrik 2026-11-23 · StationAnnouncer PR #20 · release 1.4.6 (versionCode 20) · ขยับโฆษณาไปซ้าย + แถบบน 200 PR #21 · release 1.4.7 (versionCode 21) |

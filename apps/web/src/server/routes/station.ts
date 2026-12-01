@@ -107,7 +107,9 @@ export const stationRoutes = new Hono()
     const model = typeof body?.model === "string" ? body.model.trim().slice(0, 100) || null : null;
     const key = randomToken(32);
     const db = getDb();
-    const [cur] = await db.select({ disabledAt: schema.appInstalls.disabledAt }).from(schema.appInstalls).where(eq(schema.appInstalls.installId, installId)).limit(1);
+    const [cur] = await db
+      .select({ disabledAt: schema.appInstalls.disabledAt, label: schema.appInstalls.label, projectCode: schema.appInstalls.assignedProjectCode })
+      .from(schema.appInstalls).where(eq(schema.appInstalls.installId, installId)).limit(1);
     if (cur?.disabledAt) return c.json(disabled, 403);
     const [row] = await db
       .insert(schema.appInstalls)
@@ -117,6 +119,17 @@ export const stationRoutes = new Hono()
         set: { deviceKeyHash: sha256Hex(key), model, appVersion: sql`coalesce(${appVersion}, ${schema.appInstalls.appVersion})`, lastSeenAt: new Date() },
       })
       .returning({ id: schema.appInstalls.id });
+    // ลงทะเบียนซ้ำ = key เดิมใช้ไม่ได้ทันที — เหตุการณ์ด้านความปลอดภัย ต้องตรวจย้อนได้ (AD-155)
+    await audit({
+      userId: null,
+      actor: "device",
+      action: "register",
+      entity: "app_install",
+      entityId: row.id,
+      label: cur?.label ?? model,
+      projectCode: cur?.projectCode ?? null,
+      detail: cur ? `ลงทะเบียนซ้ำ (ออก key ใหม่) · แอป ${appVersion ?? "-"}` : `ลงทะเบียนเครื่องใหม่ · แอป ${appVersion ?? "-"}`,
+    });
     return c.json({ device_id: row.id, device_key: key }, 201);
   })
 
@@ -150,9 +163,13 @@ export const stationRoutes = new Hono()
         .where(eq(schema.appInstalls.id, d.id));
       await audit({
         userId: null,
+        actor: "device",
         action: "update",
         entity: "app_install",
         entityId: d.id,
+        label: d.label ?? d.model,
+        projectCode: project,
+        changes: { assignedProjectCode: [d.assignedProjectCode, project], assignedRouteId: [d.assignedRouteId, routeId] },
         detail: `คนขับเลือกในแอป: โครงการ ${d.assignedProjectCode ?? "(ไม่กำหนด)"} → ${project} · เส้นทาง ${d.assignedRouteId ?? "(ไม่กำหนด)"} → ${routeId ?? "(ไม่กำหนด)"}`,
       });
     }

@@ -100,7 +100,7 @@ export const adminAppReleaseRoutes = new Hono<AdminEnv>()
     if (!head) return c.json({ error: "not_uploaded", message: "ยังไม่พบไฟล์ใน storage — อัปโหลดใหม่" }, 409);
     if (head.bytes !== r.bytes) return c.json({ error: "size_mismatch", message: "ขนาดไฟล์ไม่ตรง — อัปโหลดใหม่" }, 409);
     await db.update(s.appReleases).set({ sha256: parsed.data.sha256 }).where(eq(s.appReleases.id, r.id));
-    await audit({ userId: c.get("user").id, action: "create", entity: "app_release", entityId: r.id, detail: `${r.versionName} (${r.versionCode})` });
+    await audit({ userId: c.get("user").id, action: "create", entity: "app_release", entityId: r.id, label: r.versionName, detail: `${r.versionName} (${r.versionCode})` });
     return c.json({ ok: true });
   })
 
@@ -112,7 +112,7 @@ export const adminAppReleaseRoutes = new Hono<AdminEnv>()
       .where(and(eq(s.appReleases.id, c.req.param("id")), isNull(s.appReleases.revokedAt)))
       .returning();
     if (!r) return c.json({ error: "not_found" }, 404);
-    await audit({ userId: c.get("user").id, action: "update", entity: "app_release", entityId: r.id, detail: `ยกเลิก ${r.versionName} (${r.versionCode})` });
+    await audit({ userId: c.get("user").id, action: "update", entity: "app_release", entityId: r.id, label: r.versionName, changes: { revoked: [false, true] }, detail: `ยกเลิก ${r.versionName} (${r.versionCode})` });
     return c.json({ ok: true });
   })
 

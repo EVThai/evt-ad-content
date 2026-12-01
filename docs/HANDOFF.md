@@ -61,7 +61,8 @@ pnpm --filter @evt/ad-db create-admin
 | session ในหน้า Next | `apps/web/src/server/page-auth.ts` (`requireUser` — **ทุก page ต้องเรียกเอง**) |
 | กันหน้าที่ไม่มี cookie | `apps/web/src/proxy.ts` (Next 16 เรียก middleware ว่า proxy) |
 | เมนู + role ที่เห็น | `apps/web/src/app/(admin)/nav.ts` · ตรวจสิทธิ์หน้า `requireSection(href)` ใน `section.tsx` |
-| audit log | `apps/web/src/server/audit.ts` (`audit()`) |
+| audit log — บันทึก | `apps/web/src/server/audit.ts` (`audit()`, `diffChanges`, อายุการเก็บ `AUDIT_RETENTION_DAYS`) |
+| audit log — ค้นหา/CSV/หน้าเว็บ | `server/audit-log.ts` (สิทธิ์ `visibleTo`) · ป้ายชื่อ `server/audit-labels.ts` · route `routes/admin-audit.ts` · หน้า `(admin)/audit/` (ส่วนประวัติ `audit-history.tsx`) |
 | R2 presigned URL / HeadObject | `apps/web/src/server/r2.ts` (route เรียกผ่าน `storage` — test แทนที่ได้) |
 | ทุก route เข้า Hono ที่ | `apps/web/src/app/api/[[...route]]/route.ts` → `src/server/app.ts` |
 
@@ -100,6 +101,7 @@ pnpm --filter @evt/ad-db create-admin
 | GET / POST / DELETE | `/api/admin/campaigns/:id/targets[/:tid]`, `target-options` | ผู้แก้แคมเปญได้ | พื้นที่แสดง |
 | GET / POST | `/api/admin/approvals`, `/:campaignId/:projectCode` | super_admin, project_admin | โครงการอนุมัติ/ปฏิเสธโฆษณา · `/media/:mediaId` ดูตัวอย่าง |
 | GET / POST / PATCH | `/api/admin/devices[/:id]`, `/:id/rotate-key`, `/:id/manifest`, `/stops` | super_admin, project_admin | อุปกรณ์ + key ครั้งเดียว + ดูตัวอย่าง manifest |
+| GET | `/api/admin/audit`, `/users`, `/export.csv` | super_admin, project_admin | บันทึกการใช้งาน (AD-156) · ตัวกรอง from/to/userId/actor/entity/action/projectCode/q/entityId/hideAuth · cursor · CSV ≤ 10,000 แถว (การส่งออกถูกบันทึก) |
 | GET | `/api/cron/:job` | `Bearer CRON_SECRET` | `sync-refs`, `rollup-plays`, `purge` |
 
 ## 5. กติกาที่ต้องรู้
@@ -113,6 +115,7 @@ pnpm --filter @evt/ad-db create-admin
 - R2: bucket private เสมอ · ห้ามใช้ `r2.dev` ใน production · bucket `evt-ad-media` อยู่ในบัญชี Cloudflare ส่วนตัว (Ahanthrik@gmail.com) ช่วง dev — ย้ายไปบัญชีองค์กรก่อน production
 - CORS ของ R2: แก้ `infra/r2-cors.json` แล้ว `npx wrangler r2 bucket cors set evt-ad-media --file infra/r2-cors.json` (เพิ่มโดเมน Vercel หลัง AD-005)
 - ทุก route ที่แก้ข้อมูลต้องเรียก `audit()` (ส่ง `tx` ถ้าอยู่ใน transaction) · audit ไม่เก็บ IP / อีเมลที่พิมพ์ (เก็บ sha256) / รหัสผ่าน / key
+- **audit (AD-155):** ส่ง `label` (ชื่อรายการ), `projectCode` (ไม่ส่ง = ผู้ดูแลโครงการไม่เห็น), `parentId` (creative → campaign, media → advertiser), `changes: diffChanges(before, after)` · ไม่ใช่คน = `actor: "system"`/`"device"` · `evt_app` เพิ่ม/อ่านได้อย่างเดียว ลบตามอายุผ่าน `purge_audit_logs()` ในงาน `purge` (login 180 วัน / อื่นๆ 2 ปี)
 - **บทบาท (AD-119):** โหมด evt-office ไม่มีหน้าผู้ใช้ — บทบาทมาจากสิทธิ์ "ดู" เมนูย่อยของกลุ่ม EVT Ad Content ใน portal (`/ad-content/admin` = super_admin, `/approver` = ad_approver, `/project-admin` = project_admin, `/sales` = sales · หลายเมนูเลือกสูงสุด · admin ของ portal = super_admin) อัปเดตทุกครั้งที่ login · โครงการของผู้ดูแลโครงการกำหนดที่หน้าโครงการ (`/api/admin/projects/:code/admins`)
 - **Login (AD-117):** ตั้ง `EVT_OFFICE_API_URL` = ใช้บัญชี EVT Staff Portal (ไม่มีรหัสผ่านในระบบนี้ · ต้องได้สิทธิ์ดูเมนู `/ad-content` ใน portal · admin ของ portal เป็น super_admin อัตโนมัติ · คนอื่นต้องเพิ่ม username ที่ `/users`) · ไม่ตั้ง = บัญชีอีเมลของระบบเอง (dev/test, test ส่วนใหญ่ใช้โหมดนี้)
 - บัญชีที่สร้าง/รีเซ็ตโดย super_admin (และจาก `create-admin`) ใช้รหัสชั่วคราว → API หลังบ้านตอบ 403 `password_change_required` และหน้าเว็บพาไป `/account/password` จนกว่าจะเปลี่ยนรหัส · route ใหม่ที่ต้องใช้ได้ระหว่างนั้นต้องตั้ง `allowMustChangePassword`
@@ -216,3 +219,4 @@ Test (`apps/web/tests/`, รันด้วย PGlite + migration จริง �
 | 2026-11-24 | Claude (กับ Ahanthrik) | จอแบบ F: เอาช่องว่างขวาของโฆษณาออก (96→4 เท่าบน/ล่าง) · StationAnnouncer PR #25 · ทดสอบ emulator 16:9 | merge PR #25 → release 1.0.1 (versionCode 23) |
 | 2026-11-24 | Claude (กับ Ahanthrik) | แก้ตั้งค่าสัดส่วนจอให้แสดงค่าตามจอจริง (เทียบขนาดจอปัจจุบันกับขนาดแผงจอ) แทนค่าที่บันทึก — หลังลงแอปใหม่เคยโชว์ "ตามเครื่อง" ทั้งที่จอเป็น 16:9 · StationAnnouncer PR #26 · emulator ต้อง grant WRITE_SECURE_SETTINGS ใหม่ทุกครั้งที่ถอนแอป | merge PR #25 + #26 → release 1.0.1 (versionCode 23) |
 | 2026-11-24 | Claude (กับ Ahanthrik) | StationAnnouncer PR #25 + #26 merge แล้ว · build release **1.0.1 (versionCode 23)** จาก main `abd24f8` เซ็นด้วย release key · ทดสอบ emulator: เปิดได้ไม่ crash · ตั้งค่าสัดส่วนเลือก 16:9 ตรงกับจอจริง | ติดตั้ง 1.0.1 บน A07 (สิทธิ์อยู่ต่อถ้าติดตั้งทับ) → ต่อทีวีดูเต็มจอ → อัปโหลดที่หน้าอุปกรณ์ |
+| 2026-12-01 | Claude (กับ Ahanthrik) | AD-155–157 บันทึกการใช้งาน: migration `0017` (ผู้ทำ/โครงการ/ชื่อรายการ/รายการแม่/ค่าเดิม→ใหม่ + index + เติมค่า log เดิม + `purge_audit_logs` + revoke UPDATE/DELETE จาก evt_app) · เมนู `/audit` + ส่วนประวัติในหน้าแคมเปญ/ผู้ลงโฆษณา + การ์ด login ไม่สำเร็จ · บันทึกเครื่องลงทะเบียนเอง/cron/ส่งออก CSV · `pnpm test` 157 ข้อ · migration รันบนฐานข้อมูล local แล้ว | **รัน migration 0017 บน production (`setup-supabase.ts`) ก่อน merge** · ยืนยันอายุการเก็บกับนโยบายองค์กร |

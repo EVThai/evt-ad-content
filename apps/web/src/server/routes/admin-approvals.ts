@@ -106,6 +106,8 @@ export const adminApprovalRoutes = new Hono<AdminEnv>()
       action: decision === "approved" ? "approve" : "reject",
       entity: "campaign",
       entityId: a.campaignId,
+      projectCode: a.projectCode,
+      changes: { [`approval:${a.projectCode}`]: [a.status, decision] },
       detail: `โครงการ ${a.projectCode}: ${a.status} → ${decision}${note ? ` · ${note}` : ""}`,
     });
     return c.json({ ok: true });
