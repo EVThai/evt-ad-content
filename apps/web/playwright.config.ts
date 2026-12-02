@@ -16,8 +16,13 @@ export default defineConfig({
   forbidOnly: CI,
   retries: CI ? 1 : 0,
   timeout: 60_000,
+  // ทั้งชุดเกินนี้ = ล้มพร้อมรายงาน (ไม่ปล่อยให้ CI ตัดทิ้งแบบไม่มีผล)
+  globalTimeout: CI ? 15 * 60_000 : undefined,
   expect: { timeout: 15_000 },
-  reporter: CI ? [["github"], ["html", { open: "never", outputFolder: "e2e/.report" }]] : [["list"], ["html", { open: "never", outputFolder: "e2e/.report" }]],
+  // CI: list = เห็นทีละข้อใน log ระหว่างรัน · github = annotation ใน PR
+  reporter: CI
+    ? [["list"], ["github"], ["html", { open: "never", outputFolder: "e2e/.report" }]]
+    : [["list"], ["html", { open: "never", outputFolder: "e2e/.report" }]],
   use: {
     baseURL: E2E_BASE_URL,
     locale: "th-TH",
@@ -35,7 +40,7 @@ export default defineConfig({
     url: `${E2E_BASE_URL}/api/health`,
     reuseExistingServer: !CI,
     timeout: 180_000,
-    stdout: "ignore",
+    stdout: CI ? "pipe" : "ignore", // CI: เห็น error ฝั่งเซิร์ฟเวอร์ใน log
     stderr: "pipe",
     env: {
       DATABASE_URL: e2eDatabaseUrl(),
