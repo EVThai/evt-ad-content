@@ -37,14 +37,16 @@ export default defineConfig({
   ],
   webServer: {
     command: `pnpm exec next dev -p ${E2E_PORT}`,
-    url: `${E2E_BASE_URL}/api/health`,
+    // หน้า login ไม่ต้องใช้ฐานข้อมูล — /api/health ตอบ 503 จนกว่า db.setup จะสร้างฐานข้อมูล E2E (เช่น CI รอบแรก)
+    // ถ้ารอ health จะค้างตลอด เพราะ db.setup เริ่มได้หลังเซิร์ฟเวอร์พร้อมเท่านั้น
+    url: `${E2E_BASE_URL}/login`,
     reuseExistingServer: !CI,
     timeout: 180_000,
     stdout: CI ? "pipe" : "ignore", // CI: เห็น error ฝั่งเซิร์ฟเวอร์ใน log
     stderr: "pipe",
     env: {
       DATABASE_URL: e2eDatabaseUrl(),
-      NEXT_DIST_DIR: ".next-e2e",
+      NEXT_DIST_DIR: process.env.E2E_DIST_DIR ?? ".next-e2e",
       CRON_SECRET: "e2e-cron-secret-0123456789",
       // บังคับโหมดที่ E2E ต้องการ แม้ shell ของผู้รันตั้งค่าเหล่านี้ไว้: บัญชีระบบเอง · เก็บไฟล์ local · ไม่ต่อระบบภายนอก
       EVT_OFFICE_API_URL: "",
