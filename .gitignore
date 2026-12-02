@@ -16,3 +16,12 @@ next-env.d.ts
 
 # ไฟล์สื่อตอนรัน local ที่ไม่ได้ตั้ง R2 (dev-storage.ts)
 .dev-storage/
+
+# Playwright E2E (AD-158)
+apps/web/.next-e2e/
+apps/web/e2e/.auth/
+apps/web/e2e/.results/
+apps/web/e2e/.report/
+apps/web/e2e-dev/.auth/
+apps/web/e2e-dev/.results/
+apps/web/e2e-dev/.report/

@@ -11,6 +11,7 @@ import {
   doublePrecision,
   index,
   integer,
+  jsonb,
   pgEnum,
   pgTable,
   primaryKey,
@@ -529,6 +530,22 @@ export const auditLogs = pgTable(
     entityId: text("entity_id"),
     detail: text("detail"),
     at: ts("at").notNull().default(sql`now()`),
+    /** ใครทำ (AD-155): user = คนในหลังบ้าน · system = cron/งานเบื้องหลัง · device = เครื่องในรถ (เช่น คนขับเลือกเส้นทางในแอป) */
+    actorKind: text("actor_kind").notNull().default("user"),
+    /** โครงการที่เกี่ยว — ใช้กรองให้ผู้ดูแลโครงการเห็นเฉพาะโครงการตัวเอง · null = ไม่ผูกโครงการ */
+    projectCode: text("project_code"),
+    /** ชื่อรายการ ณ ตอนบันทึก (ชื่อแคมเปญ/เครื่อง/ไฟล์) — อ่านได้แม้รายการถูกลบแล้ว */
+    entityLabel: text("entity_label"),
+    /** รายการแม่ (creative → campaign id, media → advertiser id) — แท็บ "ประวัติ" ของแม่รวมรายการลูกด้วย */
+    parentId: text("parent_id"),
+    /** ค่าเดิม → ค่าใหม่ ต่อฟิลด์ {field: [before, after]} — ห้ามมีรหัสผ่าน/key/token (audit() ตัดชื่อฟิลด์ต้องห้ามออก) */
+    changes: jsonb("changes").$type<Record<string, [unknown, unknown]>>(),
   },
-  (t) => [index("audit_logs_entity_idx").on(t.entity, t.entityId)],
+  (t) => [
+    index("audit_logs_entity_idx").on(t.entity, t.entityId),
+    index("audit_logs_at_idx").on(t.at.desc()),
+    index("audit_logs_user_idx").on(t.userId, t.at),
+    index("audit_logs_project_idx").on(t.projectCode, t.at),
+    index("audit_logs_parent_idx").on(t.parentId),
+  ],
 );

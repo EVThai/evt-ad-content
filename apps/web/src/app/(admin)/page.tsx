@@ -1,6 +1,7 @@
 // หน้าแรกหลังบ้าน — สิ่งที่ต้องทำตาม role (อุปกรณ์เงียบ, งานรออนุมัติ) + การ์ดเมนู
 import Link from "next/link";
 import { SILENT_HOURS } from "@evt/ad-shared";
+import { recentLoginFailures } from "@/server/audit-log";
 import { listCampaigns } from "@/server/campaigns";
 import { requireUser } from "@/server/page-auth";
 import { listApprovals } from "@/server/routes/admin-approvals";
@@ -11,10 +12,12 @@ import { navFor } from "./nav";
 export default async function Home() {
   const user = await requireUser();
   const seesDevices = user.role === "super_admin" || user.role === "project_admin";
-  const [devices, approvals, campaigns] = await Promise.all([
+  const [devices, approvals, campaigns, loginFailures] = await Promise.all([
     seesDevices ? listDevices(user) : Promise.resolve([]),
     seesDevices ? listApprovals(user) : Promise.resolve([]),
     isApprover(user) ? listCampaigns(user) : Promise.resolve([]),
+    // login ไม่สำเร็จไม่ผูกโครงการ — เตือนเฉพาะผู้ดูแลระบบ (AD-157)
+    user.role === "super_admin" ? recentLoginFailures() : Promise.resolve(0),
   ]);
   const alerts = [
     {
@@ -34,6 +37,12 @@ export default async function Home() {
       text: "โฆษณารอโครงการอนุมัติ",
       href: "/approvals",
       tone: "border-amber-200 bg-amber-50 text-amber-900",
+    },
+    {
+      n: loginFailures,
+      text: "ครั้งที่เข้าสู่ระบบไม่สำเร็จใน 24 ชม.",
+      href: "/audit?action=login_failed",
+      tone: "border-gray-200 bg-white text-gray-800",
     },
   ].filter((a) => a.n > 0);
 

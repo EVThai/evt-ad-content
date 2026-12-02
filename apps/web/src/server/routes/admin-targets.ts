@@ -124,7 +124,7 @@ export const adminTargetRoutes = new Hono<AdminEnv>()
 
     const [row] = await db.insert(s.campaignTargets).values({ campaignId: r.campaign.id, ...v }).returning({ id: s.campaignTargets.id });
     const scope = v.routeId !== null ? `สาย ${v.routeId}` : v.stopId !== null ? `ป้าย ${v.stopId}` : v.deviceId !== null ? `อุปกรณ์ ${v.deviceId}` : "ทั้งโครงการ";
-    await audit({ userId: me.id, action: "update", entity: "campaign", entityId: r.campaign.id, detail: `เพิ่มพื้นที่ ${v.projectCode} ${scope}` });
+    await audit({ userId: me.id, action: "update", entity: "campaign", entityId: r.campaign.id, label: r.campaign.name, projectCode: v.projectCode, detail: `เพิ่มพื้นที่ ${v.projectCode} ${scope}` });
     return c.json({ id: row.id }, 201);
   })
 
@@ -141,6 +141,6 @@ export const adminTargetRoutes = new Hono<AdminEnv>()
     // project_admin ลบได้เฉพาะแถวของโครงการที่ดูแล
     if (!canAccessProject(me, t.projectCode)) return c.json({ error: "not_found" }, 404);
     await db.delete(s.campaignTargets).where(eq(s.campaignTargets.id, t.id));
-    await audit({ userId: me.id, action: "update", entity: "campaign", entityId: r.campaign.id, detail: `ลบพื้นที่ ${t.projectCode}` });
+    await audit({ userId: me.id, action: "update", entity: "campaign", entityId: r.campaign.id, label: r.campaign.name, projectCode: t.projectCode, detail: `ลบพื้นที่ ${t.projectCode}` });
     return c.json({ ok: true });
   });

@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { getAdvertiser } from "@/server/advertisers";
 import { MEDIA_LIMITS, listMedia } from "@/server/routes/admin-media";
 import { requireSection } from "../../section";
+import { AuditHistory } from "../../audit/audit-history";
 import { MediaManager } from "./media-manager";
 
 export default async function AdvertiserPage({ params }: { params: Promise<{ id: string }> }) {
@@ -30,6 +31,7 @@ export default async function AdvertiserPage({ params }: { params: Promise<{ id:
       ) : (
         <p className="mt-6 text-sm text-gray-500">ผู้ลงโฆษณานี้ถูกปิดใช้ — อัปโหลดสื่อใหม่ไม่ได้</p>
       )}
+      <AuditHistory user={user} entity="advertiser" entityId={a.id} />
     </div>
   );
 }

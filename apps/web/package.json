@@ -7,7 +7,12 @@
     "build": "next build",
     "start": "next start -p 3010",
     "check-types": "next typegen && tsc --noEmit",
-    "test": "tsx --test \"tests/**/*.test.mts\""
+    "test": "tsx --test \"tests/**/*.test.mts\"",
+    "e2e": "playwright test",
+    "e2e:ui": "playwright test --ui",
+    "e2e:reset": "tsx e2e/reset-db.ts",
+    "e2e:dev": "playwright test -c playwright.dev.config.ts",
+    "e2e:dev:ui": "playwright test -c playwright.dev.config.ts --ui"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1170.0",
@@ -25,10 +30,13 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.16",
+    "@playwright/test": "1.64.1",
     "@tailwindcss/postcss": "catalog:",
     "@types/node": "catalog:",
+    "@types/pg": "^8.23.1",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
+    "pg": "^8.23.1",
     "tailwindcss": "catalog:",
     "tsx": "catalog:",
     "typescript": "catalog:"

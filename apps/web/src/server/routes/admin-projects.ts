@@ -5,7 +5,7 @@ import { and, eq, notInArray } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { getDb, schema } from "@evt/ad-db";
-import { audit } from "../audit";
+import { audit, diffChanges } from "../audit";
 import { canAccessProject, requireAdmin, type AdminEnv } from "../auth";
 import { syncRefs } from "../jobs";
 import { buildStationAds } from "../manifest";
@@ -66,7 +66,7 @@ export const adminProjectRoutes = new Hono<AdminEnv>()
       // ยังไม่เคย login: สร้างแถวรอไว้ (role จะถูกเขียนทับจาก evt-office ตอน login ครั้งแรก)
       u ??= (await tx.insert(s.users).values({ evtUsername: username, displayName: username, role: "project_admin" }).returning({ id: s.users.id }))[0];
       await tx.insert(s.userProjects).values({ userId: u.id, projectCode: code }).onConflictDoNothing();
-      await audit({ userId: c.get("user").id, action: "update", entity: "project", entityId: code, detail: `เพิ่มผู้ดูแลโครงการ ${username}` }, tx);
+      await audit({ userId: c.get("user").id, action: "update", entity: "project", entityId: code, projectCode: code, detail: `เพิ่มผู้ดูแลโครงการ ${username}` }, tx);
     });
     return c.json({ ok: true });
   })
@@ -83,7 +83,7 @@ export const adminProjectRoutes = new Hono<AdminEnv>()
       .returning({ code: s.userProjects.projectCode });
     if (!r.length) return c.json({ error: "not_found" }, 404);
     // มีผลทันที — session อ่านโครงการของผู้ใช้จาก DB ทุกคำขอ
-    await audit({ userId: c.get("user").id, action: "update", entity: "project", entityId: code, detail: `ลบผู้ดูแลโครงการ ${username}` });
+    await audit({ userId: c.get("user").id, action: "update", entity: "project", entityId: code, projectCode: code, detail: `ลบผู้ดูแลโครงการ ${username}` });
     return c.json({ ok: true });
   })
 
@@ -142,7 +142,20 @@ export const adminProjectRoutes = new Hono<AdminEnv>()
       if (before.requireAdApproval !== b.requireAdApproval) changes.push(`ต้องอนุมัติโฆษณา ${b.requireAdApproval ? "เปิด" : "ปิด"}`);
       if (before.prSharePercent !== b.prSharePercent) changes.push(`สัดส่วนคอนเทนต์โครงการ ${before.prSharePercent}% → ${b.prSharePercent}%`);
       if (before.blockedCategories.join() !== blocked.join()) changes.push(`หมวดที่ห้าม: ${blocked.join(", ") || "ไม่มี"}`);
-      if (changes.length) await audit({ userId: me.id, action: "update", entity: "project", entityId: code, detail: changes.join(" · ") }, tx);
+      if (changes.length)
+        await audit(
+          {
+            userId: me.id,
+            action: "update",
+            entity: "project",
+            entityId: code,
+            label: ref.name,
+            projectCode: code,
+            changes: diffChanges(before, { requireAdApproval: b.requireAdApproval, prSharePercent: b.prSharePercent, blockedCategories: blocked }),
+            detail: changes.join(" · "),
+          },
+          tx,
+        );
     });
     return c.json({ ok: true });
   });

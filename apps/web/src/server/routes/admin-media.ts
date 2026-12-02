@@ -132,7 +132,16 @@ export const adminMediaRoutes = new Hono<AdminEnv>()
       advertiserId: adv.id,
       uploadedBy: c.get("user").id,
     });
-    await audit({ userId: c.get("user").id, action: "create", entity: "media", entityId: id, detail: `${b.kind} ${b.bytes} bytes` });
+    await audit({
+      userId: c.get("user").id,
+      action: "create",
+      entity: "media",
+      entityId: id,
+      label: b.originalName,
+      parentId: adv.id,
+      projectCode: adv.projectCode,
+      detail: `${b.kind} ${b.bytes} bytes`,
+    });
     return c.json({ mediaId: id, uploadUrl, headers: { "Content-Type": b.mime } });
   })
 
@@ -149,7 +158,14 @@ export const adminMediaRoutes = new Hono<AdminEnv>()
     if (!m) return c.json({ error: "not_found" }, 404);
     if (m.kind !== "image") return c.json({ error: "not_image", message: "กำหนดเวลาแสดงได้เฉพาะภาพ" }, 400);
     await getDb().update(s.mediaAssets).set({ durationMs: parsed.data.displayMs }).where(eq(s.mediaAssets.id, m.id));
-    await audit({ userId: me.id, action: "update", entity: "media", entityId: m.id, detail: `เวลาแสดงภาพ ${(m.durationMs ?? 0) / 1000} → ${parsed.data.displayMs / 1000} วินาที` });
+    await audit({
+      userId: me.id,
+      action: "update",
+      entity: "media",
+      entityId: m.id,
+      ...(await mediaCtx(m)),
+      changes: { durationMs: [m.durationMs, parsed.data.displayMs] },
+      detail: `เวลาแสดงภาพ ${(m.durationMs ?? 0) / 1000} → ${parsed.data.displayMs / 1000} วินาที` });
     return c.json({ ok: true });
   })
 
@@ -171,7 +187,7 @@ export const adminMediaRoutes = new Hono<AdminEnv>()
     if (head.bytes !== m.bytes)
       return c.json({ error: "size_mismatch", message: `ขนาดไฟล์ใน R2 (${head.bytes} bytes) ไม่ตรงกับที่แจ้ง (${m.bytes} bytes)` }, 409);
     await db.update(s.mediaAssets).set({ sha256: body.data.sha256 }).where(eq(s.mediaAssets.id, m.id));
-    await audit({ userId: me.id, action: "update", entity: "media", entityId: m.id, detail: "อัปโหลดเสร็จ (ตรวจขนาดใน R2 + บันทึก sha256)" });
+    await audit({ userId: me.id, action: "update", entity: "media", entityId: m.id, ...(await mediaCtx(m)), detail: "อัปโหลดเสร็จ (ตรวจขนาดใน R2 + บันทึก sha256)" });
     return c.json({ ok: true });
   })
 
@@ -190,6 +206,14 @@ export const adminMediaRoutes = new Hono<AdminEnv>()
     const db = getDb();
     if (await mediaInUse(db, m.id)) return c.json({ error: "in_use", message: "สื่อนี้ยังใช้อยู่ในแคมเปญ — เอาออกจากแคมเปญก่อน" }, 409);
     await db.update(s.mediaAssets).set({ deletedAt: new Date() }).where(eq(s.mediaAssets.id, m.id));
-    await audit({ userId: me.id, action: "delete", entity: "media", entityId: m.id, detail: m.originalName.slice(0, 100) });
+    await audit({ userId: me.id, action: "delete", entity: "media", entityId: m.id, ...(await mediaCtx(m)), detail: m.originalName.slice(0, 100) });
     return c.json({ ok: true });
   });
+
+/** ชื่อไฟล์ + ผู้ลงโฆษณา (รายการแม่) + โครงการของผู้ลงโฆษณา สำหรับ audit */
+async function mediaCtx(m: { originalName: string; advertiserId: string | null }) {
+  const [a] = m.advertiserId
+    ? await getDb().select({ projectCode: s.advertisers.projectCode }).from(s.advertisers).where(eq(s.advertisers.id, m.advertiserId)).limit(1)
+    : [];
+  return { label: m.originalName, parentId: m.advertiserId, projectCode: a?.projectCode ?? null };
+}

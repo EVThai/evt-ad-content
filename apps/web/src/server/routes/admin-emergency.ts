@@ -6,7 +6,7 @@ import { and, desc, eq, gt, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { getDb, schema } from "@evt/ad-db";
-import { audit } from "../audit";
+import { audit, diffChanges } from "../audit";
 import { canAccessProject, requireAdmin, type AdminEnv, type SessionUser } from "../auth";
 import { push, type PushResult } from "../fcm";
 import { ANNOUNCEMENT_KIND_LABELS, ANNOUNCEMENT_KINDS, MEDIA_LIMITS, type AnnouncementKind } from "@evt/ad-shared";
@@ -329,6 +329,8 @@ export const adminEmergencyRoutes = new Hono<AdminEnv>()
       action: "create",
       entity: "emergency",
       entityId: row.id,
+      label: row.name ?? row.message.slice(0, 100),
+      projectCode: row.projectCode,
       detail: `${ANNOUNCEMENT_KIND_LABELS[row.kind]} · ${row.projectCode} · ${scheduleText(row)} · ${prep.targeted ? `เส้นทาง [${(row.routeIds ?? []).join(",")}] เครื่อง ${(row.appInstallIds ?? []).length}` : "ทั้งโครงการ"} · ${row.message}`,
     });
     return c.json({ id: row.id, status: announcementStatus(row), push: await wakeIfShowing(row, "emergency"), targeted: prep.targeted }, 201);
@@ -353,6 +355,9 @@ export const adminEmergencyRoutes = new Hono<AdminEnv>()
       action: "update",
       entity: "emergency",
       entityId: row.id,
+      label: row.name ?? row.message.slice(0, 100),
+      projectCode: row.projectCode,
+      changes: diffChanges(cur, row, ["name", "kind", "message", "startsAt", "expiresAt", "dailyStart", "dailyEnd", "daysOfWeek", "routeIds", "appInstallIds"]),
       detail: `แก้ไข ${ANNOUNCEMENT_KIND_LABELS[row.kind]} · ${row.projectCode} · ${scheduleText(row)} · ${row.message}`,
     });
     return c.json({ id: row.id, status: announcementStatus(row), push: await wakeIfShowing(row, "emergency") });
@@ -369,7 +374,7 @@ export const adminEmergencyRoutes = new Hono<AdminEnv>()
       .set({ cancelledAt: null, updatedAt: new Date() })
       .where(eq(s.emergencyBroadcasts.id, cur.id))
       .returning();
-    await audit({ userId: me.id, action: "update", entity: "emergency", entityId: row.id, detail: `เปิด ${row.projectCode} · ${row.message}` });
+    await audit({ userId: me.id, action: "update", entity: "emergency", entityId: row.id, label: row.name ?? row.message.slice(0, 100), projectCode: row.projectCode, detail: `เปิด ${row.projectCode} · ${row.message}` });
     return c.json({ ok: true, status: announcementStatus(row), push: await wakeIfShowing(row, "emergency") });
   })
 
@@ -379,7 +384,7 @@ export const adminEmergencyRoutes = new Hono<AdminEnv>()
     const cur = await findManaged(me, c.req.param("id"));
     if (!cur) return c.json({ error: "not_found" }, 404);
     await getDb().delete(s.emergencyBroadcasts).where(eq(s.emergencyBroadcasts.id, cur.id));
-    await audit({ userId: me.id, action: "delete", entity: "emergency", entityId: cur.id, detail: `ลบ ${cur.projectCode} · ${cur.message}` });
+    await audit({ userId: me.id, action: "delete", entity: "emergency", entityId: cur.id, label: cur.name ?? cur.message.slice(0, 100), projectCode: cur.projectCode, detail: `ลบ ${cur.projectCode} · ${cur.message}` });
     const showing = announcementStatus(cur) === "active" && !cur.routeIds?.length && !cur.appInstallIds?.length;
     const wake = showing ? await wakeProject(cur.projectCode, { type: "sync", reason: "emergency_cancel", id: cur.id }).catch(() => null) : null;
     return c.json({ ok: true, push: wake });
@@ -397,7 +402,7 @@ export const adminEmergencyRoutes = new Hono<AdminEnv>()
       .where(and(eq(s.emergencyBroadcasts.id, id), isNull(s.emergencyBroadcasts.cancelledAt), gt(s.emergencyBroadcasts.expiresAt, new Date())));
     if (!e || !canAccessProject(me, e.projectCode)) return c.json({ error: "not_found" }, 404);
     await db.update(s.emergencyBroadcasts).set({ cancelledAt: new Date(), updatedAt: new Date() }).where(eq(s.emergencyBroadcasts.id, e.id));
-    await audit({ userId: me.id, action: "update", entity: "emergency", entityId: e.id, detail: `ปิด ${e.projectCode} · ${e.message}` });
+    await audit({ userId: me.id, action: "update", entity: "emergency", entityId: e.id, label: e.name ?? e.message.slice(0, 100), projectCode: e.projectCode, detail: `ปิด ${e.projectCode} · ${e.message}` });
     const wake = await wakeProject(e.projectCode, { type: "sync", reason: "emergency_cancel", id: e.id }).catch(() => null);
     return c.json({ ok: true, push: wake });
   });

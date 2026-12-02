@@ -9,6 +9,7 @@ import { listCampaignApprovals } from "@/server/approvals";
 import { stationAdIssues } from "@/server/manifest";
 import { ACTION_LABELS, availableActions } from "@/server/workflow";
 import { requireSection } from "../../section";
+import { AuditHistory } from "../../audit/audit-history";
 import { CampaignForm } from "../campaign-form";
 import { STATUS_LABELS, STATUS_STYLES } from "../labels";
 import { CreativesEditor } from "./creatives-editor";
@@ -71,6 +72,7 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
         canSetPlayback={canManage(user, c) && c.status !== "ended"}
         campaignDates={dateRange(c.startsAt, c.endsAt)}
       />
+      <AuditHistory user={user} entity="campaign" entityId={c.id} />
     </div>
   );
 }

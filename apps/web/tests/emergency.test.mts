@@ -82,7 +82,7 @@ test("หมดอายุ → ไม่อยู่ใน manifest · ดู�
   assert.equal((await buildManifest(db, ann, new Date(Date.now() + 16 * 60e3))).manifest.emergencies.length, 0);
   const list = (await api("/api/admin/emergency", "GET", C.pa)).body.emergencies;
   assert.deepEqual(list.map((e: any) => [e.message, e.active, e.cancelled]), [["ทดสอบ", true, false], [MSG, false, true]]);
-  const logs = await db.select().from(s.auditLogs).where(eq(s.auditLogs.entity, "emergency"));
+  const logs = await db.select().from(s.auditLogs).where(eq(s.auditLogs.entity, "emergency")).orderBy(s.auditLogs.id);
   assert.deepEqual(logs.map((l: any) => l.action), ["create", "update", "create"]); // ยกเลิก = ปิด (เปิดกลับได้ AD-149) จึงบันทึกเป็น update
   void r;
 });

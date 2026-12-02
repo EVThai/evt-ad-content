@@ -34,7 +34,7 @@ export const adminAppKeyRoutes = new Hono<AdminEnv>()
     const key = randomToken(32);
     const db = getDb();
     const [row] = await db.insert(s.appApiKeys).values({ label: parsed.data.label, keyHash: sha256Hex(key), createdBy: c.get("user").id }).returning();
-    await audit({ userId: c.get("user").id, action: "create", entity: "app_api_key", entityId: row.id, detail: row.label });
+    await audit({ userId: c.get("user").id, action: "create", entity: "app_api_key", entityId: row.id, label: row.label, detail: row.label });
     return c.json({ id: row.id, apiKey: key }, 201);
   })
 
@@ -48,6 +48,6 @@ export const adminAppKeyRoutes = new Hono<AdminEnv>()
       .where(and(eq(s.appApiKeys.id, id), isNull(s.appApiKeys.revokedAt)))
       .returning();
     if (!row) return c.json({ error: "not_found" }, 404);
-    await audit({ userId: c.get("user").id, action: "update", entity: "app_api_key", entityId: id, detail: `ยกเลิก ${row.label}` });
+    await audit({ userId: c.get("user").id, action: "update", entity: "app_api_key", entityId: id, label: row.label, changes: { revoked: [false, true] }, detail: `ยกเลิก ${row.label}` });
     return c.json({ ok: true });
   });
