@@ -22,3 +22,6 @@ apps/web/.next-e2e/
 apps/web/e2e/.auth/
 apps/web/e2e/.results/
 apps/web/e2e/.report/
+apps/web/e2e-dev/.auth/
+apps/web/e2e-dev/.results/
+apps/web/e2e-dev/.report/
