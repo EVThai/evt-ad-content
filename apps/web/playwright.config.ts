@@ -42,6 +42,9 @@ export default defineConfig({
     url: `${E2E_BASE_URL}/login`,
     reuseExistingServer: !CI,
     timeout: 180_000,
+    // ปิดแบบ Ctrl+C ให้ next dev ปิด process ลูกเอง — บน Linux ถ้าตัดทันที process ลูกค้างถือ stdout ไว้
+    // แล้ว Playwright รอปิดเซิร์ฟเวอร์จนหมดเวลา (CI 2026-12-02: 67 passed แต่ค้างตอนปิด 15 นาที) · Windows ไม่ใช้ค่านี้
+    gracefulShutdown: { signal: "SIGINT", timeout: 10_000 },
     stdout: CI ? "pipe" : "ignore", // CI: เห็น error ฝั่งเซิร์ฟเวอร์ใน log
     stderr: "pipe",
     env: {
