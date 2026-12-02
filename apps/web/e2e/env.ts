@@ -15,6 +15,8 @@ export type E2eRole = keyof typeof E2E_USERS;
 
 /** บัญชีรหัสชั่วคราว — ทดสอบการบังคับเปลี่ยนรหัส (ไม่ใช้ login ร่วมกับ test อื่น) */
 export const E2E_TEMP_USER = { username: "e2e-temp", displayName: "E2E รหัสชั่วคราว", role: "sales" } as const;
+/** บัญชีรหัสชั่วคราวอีกบัญชี — account.spec เปลี่ยนรหัสจริง (แยกจาก auth.spec ที่ต้องการให้ยังเป็นรหัสชั่วคราว) */
+export const E2E_TEMP_USER2 = { username: "e2e-temp2", displayName: "E2E เปลี่ยนรหัส", role: "sales" } as const;
 
 export const authFile = (role: E2eRole) => `e2e/.auth/${role}.json`;
 

@@ -6,7 +6,7 @@ import bcrypt from "bcryptjs";
 import { readdirSync, readFileSync } from "fs";
 import path from "path";
 import { Client } from "pg";
-import { E2E_PASSWORD, E2E_TEMP_USER, E2E_USERS, e2eDatabaseUrl } from "./env";
+import { E2E_PASSWORD, E2E_TEMP_USER, E2E_TEMP_USER2, E2E_USERS, e2eDatabaseUrl } from "./env";
 
 // __dirname (ไม่ใช่ import.meta) — Playwright คอมไพล์ package นี้เป็น CommonJS
 const MIGRATIONS = path.resolve(__dirname, "../../../packages/db/drizzle");
@@ -41,7 +41,7 @@ export async function resetE2eDb() {
     await db.query(readFileSync(SEED_SQL, "utf8"));
 
     // โครงการ / สาย / ป้าย (ปกติ sync จาก Station API)
-    await db.query(`insert into project_refs (project_code, name) values ('CU', 'จุฬาลงกรณ์มหาวิทยาลัย'), ('KU', 'มหาวิทยาลัยเกษตรศาสตร์')`);
+    await db.query(`insert into project_refs (project_code, name, synced_at) values ('CU', 'จุฬาลงกรณ์มหาวิทยาลัย', now() - interval '1 day'), ('KU', 'มหาวิทยาลัยเกษตรศาสตร์', now() - interval '1 day')`);
     await db.query(`insert into route_refs (route_id, project_code, name, color) values (101, 'CU', 'สาย 1', '#00652E'), (201, 'KU', 'สาย A', '#1565C0')`);
     await db.query(`insert into stop_refs (stop_id, project_code, name_th, lon, lat) values
       (1001, 'CU', 'หอประชุม', 100.5320, 13.7380), (1002, 'CU', 'คณะวิศวกรรมศาสตร์', 100.5330, 13.7365), (2001, 'KU', 'ประตูงามวงศ์วาน', 100.5700, 13.8470)`);
@@ -54,14 +54,10 @@ export async function resetE2eDb() {
     const hash = await bcrypt.hash(E2E_PASSWORD, 10);
     for (const u of Object.values(E2E_USERS))
       await db.query("insert into users (evt_username, display_name, password_hash, role) values ($1, $2, $3, $4)", [u.username, u.displayName, hash, u.role]);
-    await db.query("insert into users (evt_username, display_name, password_hash, role, must_change_password) values ($1, $2, $3, $4, true)", [
-      E2E_TEMP_USER.username,
-      E2E_TEMP_USER.displayName,
-      hash,
-      E2E_TEMP_USER.role,
-    ]);
+    for (const u of [E2E_TEMP_USER, E2E_TEMP_USER2])
+      await db.query("insert into users (evt_username, display_name, password_hash, role, must_change_password) values ($1, $2, $3, $4, true)", [u.username, u.displayName, hash, u.role]);
     await db.query(`insert into user_projects (user_id, project_code) select id, 'CU' from users where evt_username = $1`, [E2E_USERS.projectAdmin.username]);
-    console.log(`ฐานข้อมูล E2E พร้อม: migration ${files.length} ไฟล์ · บัญชี ${Object.keys(E2E_USERS).length + 1} บัญชี`);
+    console.log(`ฐานข้อมูล E2E พร้อม: migration ${files.length} ไฟล์ · บัญชี ${Object.keys(E2E_USERS).length + 2} บัญชี`);
   } finally {
     await db.end();
   }
