@@ -8,6 +8,7 @@ import { combobox, pick, uniq } from "./helpers";
 test.describe.configure({ mode: "serial" });
 
 let appKey = "";
+let deviceKey = "";
 const model = uniq("Galaxy E2E");
 const installs = (page: Page) => page.locator("section").filter({ has: page.getByRole("heading", { name: "เครื่องที่ติดตั้งแอป StationAnnouncer" }) });
 const keys = (page: Page) => page.locator("section").filter({ has: page.getByRole("heading", { name: /^Key แอป StationAnnouncer/ }) });
@@ -32,6 +33,7 @@ test("เครื่องลงทะเบียนเอง → ตั้ง
   page.on("dialog", (d) => void d.accept());
   const reg = await page.request.post("/api/station/devices/register", { headers: { "x-api-key": appKey }, data: { install_id: randomUUID(), app_version: "1.0.1", model } });
   expect(reg.status()).toBe(201);
+  deviceKey = ((await reg.json()) as { device_key: string }).device_key;
 
   await page.goto("/devices");
   const item = installs(page).getByRole("listitem").filter({ hasText: model });
@@ -60,6 +62,43 @@ test("เครื่องลงทะเบียนเอง → ตั้ง
   await expect(assigned).toContainText("ปิดใช้ ·");
   await assigned.getByRole("button", { name: "เปิดใช้" }).click();
   await expect(assigned.getByRole("button", { name: "ปิดใช้" })).toBeVisible();
+});
+
+test("ข้อมูลรถ (AD-160): เลขทะเบียน + งดให้บริการจากแอป · เลข Chassis กรอกบนเว็บ", async ({ page }) => {
+  const app = (path: string, data: unknown) => page.request.post(`/api/station${path}`, { headers: { "x-api-key": appKey, "x-device-key": deviceKey }, data });
+  await page.goto("/devices");
+  const item = installs(page).getByRole("listitem").filter({ hasText: model });
+  await expect(item.getByTestId("plate")).toHaveText("ยังไม่ได้กรอกในแอป");
+
+  // แอปส่งเลขทะเบียนพร้อมเส้นทาง แล้วคนขับกดงดให้บริการ
+  expect((await app("/device/choice", { project_code: "CU", route_id: 101, plate_number: "1กข 1234" })).ok()).toBe(true);
+  expect((await app("/device/status", { out_of_service: true })).ok()).toBe(true);
+  await page.reload();
+  const row = installs(page).getByRole("listitem").filter({ hasText: model });
+  await expect(row.getByTestId("plate")).toHaveText("1กข 1234");
+  await expect(row.getByText(/^งดให้บริการ/)).toBeVisible();
+
+  const saved = () => page.waitForResponse((r) => r.request().method() === "PATCH" && r.url().includes("/api/admin/app-installs/"));
+  await row.getByLabel("เลข Chassis").fill("mr0fz29g001234567");
+  await expect(row.getByLabel("เลข Chassis")).toHaveValue("MR0FZ29G001234567");
+  await Promise.all([saved(), row.getByLabel("เลข Chassis").press("Enter")]);
+  await page.reload();
+  await expect(installs(page).getByRole("listitem").filter({ hasText: model }).getByLabel("เลข Chassis")).toHaveValue("MR0FZ29G001234567");
+
+  // กลับมาให้บริการ → ป้ายหาย
+  expect((await app("/device/status", { out_of_service: false })).ok()).toBe(true);
+  await page.reload();
+  await expect(installs(page).getByRole("listitem").filter({ hasText: model }).getByText(/^งดให้บริการ/)).toHaveCount(0);
+
+  // บันทึกการใช้งานเห็นทั้งสามเรื่อง
+  await page.goto(`/audit?hideAuth=1&entity=app_install&q=${encodeURIComponent("คนขับกด")}`);
+  const rows = page.getByRole("row").filter({ hasText: "รถ E2E 1" });
+  await expect(rows.filter({ hasText: "คนขับกดงดให้บริการ" })).toHaveCount(1);
+  await expect(rows.filter({ hasText: "คนขับกดกลับมาให้บริการ" })).toHaveCount(1);
+  await page.goto(`/audit?hideAuth=1&entity=app_install&q=${encodeURIComponent("1กข 1234")}`);
+  await expect(page.getByRole("row").filter({ hasText: "เลขทะเบียน (ไม่มี) → 1กข 1234" })).toHaveCount(1);
+  await page.goto("/audit?hideAuth=1&entity=app_install&q=MR0FZ29G001234567");
+  await expect(page.getByRole("row").filter({ hasText: "เลข Chassis" })).toHaveCount(1);
 });
 
 test("สั่งอัพเดตโฆษณาทุกเครื่อง → แจ้งจำนวน", async ({ page }) => {

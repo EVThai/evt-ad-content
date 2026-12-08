@@ -90,6 +90,7 @@ function InstallRow({
 }) {
   const router = useRouter();
   const [label, setLabel] = useState(i.label ?? "");
+  const [chassis, setChassis] = useState(i.chassisNumber ?? "");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const base = `/api/admin/app-installs/${i.id}`;
@@ -135,6 +136,11 @@ function InstallRow({
           onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
           className={`${field} w-52`}
         />
+        {i.outOfService && (
+          <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-800" title={i.serviceChangedAt ? `ตั้งแต่ ${fmt(i.serviceChangedAt)}` : undefined}>
+            งดให้บริการ{i.serviceChangedAt ? ` · ${fmt(i.serviceChangedAt)}` : ""}
+          </span>
+        )}
         <span className={i.silent ? "text-amber-700" : "text-gray-500"}>
           {i.disabled ? "ปิดใช้ · " : i.silent ? "เงียบ · " : ""}ล่าสุด {fmt(i.lastSeenAt)}
         </span>
@@ -148,6 +154,29 @@ function InstallRow({
         </span>
       </div>
 
+      {/* ข้อมูลรถ (AD-160): เลขทะเบียนมาจากแอปเท่านั้น · เลข Chassis ผู้ดูแลกรอก */}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <span>
+          <span className="text-gray-500">เลขทะเบียน </span>
+          <span className="font-medium" data-testid="plate">
+            {i.plateNumber ?? <span className="font-normal text-gray-400">ยังไม่ได้กรอกในแอป</span>}
+          </span>
+        </span>
+        <label className="flex items-center gap-1">
+          <span className="text-gray-500">เลข Chassis</span>
+          <input
+            aria-label="เลข Chassis"
+            placeholder="เลขตัวถัง"
+            value={chassis}
+            maxLength={30}
+            disabled={busy}
+            onChange={(e) => setChassis(e.target.value.toUpperCase())}
+            onBlur={() => chassis.trim() !== (i.chassisNumber ?? "") && run("PATCH", base, { chassisNumber: chassis })}
+            onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+            className={`${field} w-56 font-mono`}
+          />
+        </label>
+      </div>
       {i.registered ? (
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex items-center gap-1">

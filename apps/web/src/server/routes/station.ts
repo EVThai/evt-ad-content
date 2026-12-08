@@ -70,6 +70,19 @@ async function projectExists(code: string) {
   return !!p;
 }
 
+export const PLATE_MAX = 30;
+const INVALID = Symbol("invalid");
+
+/** เลขทะเบียนจากแอป: ไม่ส่งช่อง = undefined (ไม่แตะ) · null/ว่าง = ล้าง · ยุบช่องว่างซ้อน · ยาวเกิน = INVALID */
+function parsePlate(v: unknown): string | null | undefined | typeof INVALID {
+  if (v === undefined) return undefined;
+  if (v === null) return null;
+  if (typeof v !== "string") return INVALID;
+  const p = v.trim().replace(/\s+/g, " ");
+  if (!p) return null;
+  return p.length > PLATE_MAX ? INVALID : p;
+}
+
 export const stationRoutes = new Hono()
   .use(requireAppKey)
 
@@ -142,9 +155,12 @@ export const stationRoutes = new Hono()
     const [d] = await db.select().from(schema.appInstalls).where(eq(schema.appInstalls.deviceKeyHash, sha256Hex(key))).limit(1);
     if (!d) return c.json({ error: "unregistered", message: "ไม่พบเครื่องนี้ — ลงทะเบียนใหม่" }, 401);
     if (d.disabledAt) return c.json(disabled, 403);
-    const body = (await c.req.json().catch(() => null)) as { project_code?: unknown; route_id?: unknown } | null;
+    const body = (await c.req.json().catch(() => null)) as { project_code?: unknown; route_id?: unknown; plate_number?: unknown } | null;
     const project = typeof body?.project_code === "string" ? body.project_code.trim().slice(0, 50) : "";
     const routeId = body?.route_id == null ? null : Number(body.route_id);
+    // เลขทะเบียนส่งมาพร้อมเส้นทาง (AD-160) — ไม่ส่ง = ไม่แตะ · แอปเก่าไม่ส่งช่องนี้
+    const plate = parsePlate(body?.plate_number);
+    if (plate === INVALID) return c.json({ error: "invalid_body", message: `เลขทะเบียนยาวได้ไม่เกิน ${PLATE_MAX} ตัวอักษร` }, 400);
     if (!project || !(await projectExists(project))) return c.json({ error: "invalid_body", message: "ไม่พบโครงการนี้" }, 400);
     if (routeId !== null) {
       const [r] = Number.isInteger(routeId)
@@ -156,24 +172,98 @@ export const stationRoutes = new Hono()
         : [];
       if (!r) return c.json({ error: "invalid_body", message: "เส้นทางนี้ไม่อยู่ในโครงการที่เลือก" }, 400);
     }
-    if (project !== d.assignedProjectCode || routeId !== d.assignedRouteId) {
+    const routeChanged = project !== d.assignedProjectCode || routeId !== d.assignedRouteId;
+    const plateChanged = plate !== undefined && plate !== d.plateNumber;
+    if (routeChanged || plateChanged) {
       await db
         .update(schema.appInstalls)
-        .set({ assignedProjectCode: project, assignedRouteId: routeId, projectCode: project, currentRouteId: routeId, lastSeenAt: new Date() })
+        .set({
+          ...(routeChanged ? { assignedProjectCode: project, assignedRouteId: routeId, projectCode: project, currentRouteId: routeId } : {}),
+          ...(plateChanged ? { plateNumber: plate } : {}),
+          lastSeenAt: new Date(),
+        })
         .where(eq(schema.appInstalls.id, d.id));
+      const detail = [
+        routeChanged && `โครงการ ${d.assignedProjectCode ?? "(ไม่กำหนด)"} → ${project} · เส้นทาง ${d.assignedRouteId ?? "(ไม่กำหนด)"} → ${routeId ?? "(ไม่กำหนด)"}`,
+        plateChanged && `เลขทะเบียน ${d.plateNumber ?? "(ไม่มี)"} → ${plate ?? "(ไม่มี)"}`,
+      ].filter(Boolean);
       await audit({
         userId: null,
         actor: "device",
         action: "update",
         entity: "app_install",
         entityId: d.id,
-        label: d.label ?? d.model,
+        label: d.label ?? (plateChanged ? plate : d.plateNumber) ?? d.model,
         projectCode: project,
-        changes: { assignedProjectCode: [d.assignedProjectCode, project], assignedRouteId: [d.assignedRouteId, routeId] },
-        detail: `คนขับเลือกในแอป: โครงการ ${d.assignedProjectCode ?? "(ไม่กำหนด)"} → ${project} · เส้นทาง ${d.assignedRouteId ?? "(ไม่กำหนด)"} → ${routeId ?? "(ไม่กำหนด)"}`,
+        changes: {
+          ...(routeChanged ? { assignedProjectCode: [d.assignedProjectCode, project], assignedRouteId: [d.assignedRouteId, routeId] } : {}),
+          ...(plateChanged ? { plateNumber: [d.plateNumber, plate] } : {}),
+        },
+        detail: `คนขับเลือกในแอป: ${detail.join(" · ")}`,
       });
     }
-    return c.json({ ok: true, assigned_project_code: project, assigned_route_id: routeId });
+    return c.json({ ok: true, assigned_project_code: project, assigned_route_id: routeId, plate_number: plateChanged ? plate : d.plateNumber });
+  })
+
+  // สถานะรถจากแอป (AD-160): คนขับกด "งดให้บริการ"/"กลับมาให้บริการ" หรือแก้เลขทะเบียน — ส่งเฉพาะช่องที่เปลี่ยน
+  // changed_at = เวลาที่กดจริงบนเครื่อง (กดตอนออฟไลน์แล้วส่งทีหลัง) · ไม่ส่ง/เพี้ยน = เวลาที่เซิร์ฟเวอร์ได้รับ
+  .post("/device/status", async (c) => {
+    const key = c.req.header("x-device-key");
+    if (!key || key.length < 20) return c.json(unauthorized, 401);
+    const db = getDb();
+    const [d] = await db.select().from(schema.appInstalls).where(eq(schema.appInstalls.deviceKeyHash, sha256Hex(key))).limit(1);
+    if (!d) return c.json({ error: "unregistered", message: "ไม่พบเครื่องนี้ — ลงทะเบียนใหม่" }, 401);
+    if (d.disabledAt) return c.json(disabled, 403);
+    const body = (await c.req.json().catch(() => null)) as { out_of_service?: unknown; plate_number?: unknown; changed_at?: unknown } | null;
+    if (body?.out_of_service !== undefined && typeof body.out_of_service !== "boolean")
+      return c.json({ error: "invalid_body", message: "out_of_service ต้องเป็น true/false" }, 400);
+    const plate = parsePlate(body?.plate_number);
+    if (plate === INVALID) return c.json({ error: "invalid_body", message: `เลขทะเบียนยาวได้ไม่เกิน ${PLATE_MAX} ตัวอักษร` }, 400);
+    const out = body?.out_of_service as boolean | undefined;
+    if (out === undefined && plate === undefined) return c.json({ error: "invalid_body", message: "ส่ง out_of_service หรือ plate_number อย่างน้อยหนึ่งช่อง" }, 400);
+
+    const now = new Date();
+    const reportedAt = typeof body?.changed_at === "string" ? new Date(body.changed_at) : null;
+    // ยอมรับเวลาย้อนหลังไม่เกิน 7 วัน และไม่ล้ำอนาคต (นาฬิกาเครื่องเพี้ยน)
+    const changedAt = reportedAt && !Number.isNaN(reportedAt.getTime()) && reportedAt <= now && now.getTime() - reportedAt.getTime() <= 7 * 86400e3 ? reportedAt : now;
+    // ส่งซ้ำ/ส่งช้ากว่ารายการที่บันทึกแล้ว → ไม่ย้อนสถานะ
+    const serviceChanged = out !== undefined && out !== d.outOfService && (!d.serviceChangedAt || changedAt >= d.serviceChangedAt);
+    const plateChanged = plate !== undefined && plate !== d.plateNumber;
+    if (serviceChanged || plateChanged) {
+      await db
+        .update(schema.appInstalls)
+        .set({
+          ...(serviceChanged ? { outOfService: out, serviceChangedAt: changedAt } : {}),
+          ...(plateChanged ? { plateNumber: plate } : {}),
+          lastSeenAt: now,
+        })
+        .where(eq(schema.appInstalls.id, d.id));
+      const plateNow = plateChanged ? plate : d.plateNumber;
+      await audit({
+        userId: null,
+        actor: "device",
+        action: "update",
+        entity: "app_install",
+        entityId: d.id,
+        label: d.label ?? plateNow ?? d.model,
+        projectCode: d.assignedProjectCode ?? d.projectCode,
+        changes: {
+          ...(serviceChanged ? { outOfService: [d.outOfService, out] } : {}),
+          ...(plateChanged ? { plateNumber: [d.plateNumber, plate] } : {}),
+        },
+        detail: [
+          serviceChanged && (out ? "คนขับกดงดให้บริการ" : "คนขับกดกลับมาให้บริการ"),
+          plateChanged && `เลขทะเบียน ${d.plateNumber ?? "(ไม่มี)"} → ${plate ?? "(ไม่มี)"}`,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      });
+    }
+    return c.json({
+      ok: true,
+      out_of_service: serviceChanged ? out : d.outOfService,
+      plate_number: plateChanged ? plate : d.plateNumber,
+    });
   })
 
   // แอปถามทุก 1 นาที: ส่งโครงการ/เส้นทางที่เปิดอยู่มา (x-project-code, x-route-id) ได้คำสั่งกลับไป
@@ -201,6 +291,9 @@ export const stationRoutes = new Hono()
       label: d.label,
       assigned_project_code: d.assignedProjectCode,
       assigned_route_id: d.assignedRouteId,
+      // ข้อมูลรถที่เว็บเก็บไว้ (AD-160) — แอปที่ติดตั้งใหม่ใช้เติมช่องเลขทะเบียน
+      plate_number: d.plateNumber,
+      out_of_service: d.outOfService,
       ads_refresh_at: d.adsRefreshAt?.toISOString() ?? null,
       ...(await stateAnnouncements(db, knownProject, currentRouteId, d.id, new URL(c.req.url).origin)),
       server_time: new Date().toISOString(),
