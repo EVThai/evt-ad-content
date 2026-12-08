@@ -1,4 +1,4 @@
-// หน้าอุปกรณ์: key แอป (ออก/ยกเลิก) · เครื่องที่ลงทะเบียนเองผ่าน API (ตั้งชื่อ/โครงการ/เส้นทาง/สั่งอัพเดต/ปิด-เปิด/ลบ)
+// หน้าอุปกรณ์ (เครื่องในรถเป็นตาราง หนึ่งเครื่องต่อแถว): key แอป (ออก/ยกเลิก) · เครื่องที่ลงทะเบียนเองผ่าน API (ตั้งชื่อ/โครงการ/เส้นทาง/สั่งอัพเดต/ปิด-เปิด/ลบ)
 // · อัปโหลดเวอร์ชันแอป (APK) / versionCode ต่ำ / ยกเลิก · สิทธิ์ของผู้ดูแลโครงการ
 import { randomUUID } from "crypto";
 import { expect, test, type Page } from "@playwright/test";
@@ -36,21 +36,23 @@ test("เครื่องลงทะเบียนเอง → ตั้ง
   deviceKey = ((await reg.json()) as { device_key: string }).device_key;
 
   await page.goto("/devices");
-  const item = installs(page).getByRole("listitem").filter({ hasText: model });
+  const item = installs(page).getByRole("row").filter({ hasText: model });
   await expect(item).toContainText("แอป 1.0.1");
+  await expect(installs(page).getByRole("columnheader")).toHaveText(["เครื่อง", "ข้อมูลรถ", "สถานะล่าสุด", "กำหนดจากเว็บ", "จัดการ"]);
+  await expect(item.getByText("ใช้งานอยู่", { exact: true })).toBeVisible();
   // รอให้บันทึก (PATCH) เสร็จก่อนโหลดหน้าใหม่ — ไม่งั้น reload ตัดคำขอทิ้ง
   const saved = () => page.waitForResponse((r) => r.request().method() === "PATCH" && r.url().includes("/api/admin/app-installs/"));
   await item.getByLabel("ชื่อเครื่อง").fill("รถ E2E 1");
   await Promise.all([saved(), item.getByLabel("ชื่อเครื่อง").press("Enter")]);
   await page.reload();
-  const named = installs(page).getByRole("listitem").filter({ hasText: model });
+  const named = installs(page).getByRole("row").filter({ hasText: model });
   await expect(named.getByLabel("ชื่อเครื่อง")).toHaveValue("รถ E2E 1");
 
   await Promise.all([saved(), pick(named, "โครงการ", "(CU)")]);
   await expect(combobox(named, "เส้นทาง")).toBeEnabled();
   await Promise.all([saved(), pick(named, "เส้นทาง", "สาย 1")]);
   await page.reload();
-  const assigned = installs(page).getByRole("listitem").filter({ hasText: model });
+  const assigned = installs(page).getByRole("row").filter({ hasText: model });
   await expect(combobox(assigned, "โครงการ")).toHaveValue(/\(CU\)/);
   await expect(combobox(assigned, "เส้นทาง")).toHaveValue("สาย 1");
 
@@ -59,7 +61,7 @@ test("เครื่องลงทะเบียนเอง → ตั้ง
 
   await assigned.getByRole("button", { name: "ปิดใช้" }).click();
   await expect(assigned.getByRole("button", { name: "เปิดใช้" })).toBeVisible();
-  await expect(assigned).toContainText("ปิดใช้ ·");
+  await expect(assigned.getByText("ปิดใช้", { exact: true })).toBeVisible(); // ป้ายสถานะ
   await assigned.getByRole("button", { name: "เปิดใช้" }).click();
   await expect(assigned.getByRole("button", { name: "ปิดใช้" })).toBeVisible();
 });
@@ -67,28 +69,29 @@ test("เครื่องลงทะเบียนเอง → ตั้ง
 test("ข้อมูลรถ (AD-160): เลขทะเบียน + งดให้บริการจากแอป · เลข Chassis กรอกบนเว็บ", async ({ page }) => {
   const app = (path: string, data: unknown) => page.request.post(`/api/station${path}`, { headers: { "x-api-key": appKey, "x-device-key": deviceKey }, data });
   await page.goto("/devices");
-  const item = installs(page).getByRole("listitem").filter({ hasText: model });
+  const item = installs(page).getByRole("row").filter({ hasText: model });
   await expect(item.getByTestId("plate")).toHaveText("ยังไม่ได้กรอกในแอป");
 
   // แอปส่งเลขทะเบียนพร้อมเส้นทาง แล้วคนขับกดงดให้บริการ
   expect((await app("/device/choice", { project_code: "CU", route_id: 101, plate_number: "1กข 1234" })).ok()).toBe(true);
   expect((await app("/device/status", { out_of_service: true })).ok()).toBe(true);
   await page.reload();
-  const row = installs(page).getByRole("listitem").filter({ hasText: model });
+  const row = installs(page).getByRole("row").filter({ hasText: model });
   await expect(row.getByTestId("plate")).toHaveText("1กข 1234");
   await expect(row.getByText(/^งดให้บริการ/)).toBeVisible();
+  await expect(row.getByText(/^ใช้งานอยู่$/)).toHaveCount(0);
 
   const saved = () => page.waitForResponse((r) => r.request().method() === "PATCH" && r.url().includes("/api/admin/app-installs/"));
   await row.getByLabel("เลข Chassis").fill("mr0fz29g001234567");
   await expect(row.getByLabel("เลข Chassis")).toHaveValue("MR0FZ29G001234567");
   await Promise.all([saved(), row.getByLabel("เลข Chassis").press("Enter")]);
   await page.reload();
-  await expect(installs(page).getByRole("listitem").filter({ hasText: model }).getByLabel("เลข Chassis")).toHaveValue("MR0FZ29G001234567");
+  await expect(installs(page).getByRole("row").filter({ hasText: model }).getByLabel("เลข Chassis")).toHaveValue("MR0FZ29G001234567");
 
   // กลับมาให้บริการ → ป้ายหาย
   expect((await app("/device/status", { out_of_service: false })).ok()).toBe(true);
   await page.reload();
-  await expect(installs(page).getByRole("listitem").filter({ hasText: model }).getByText(/^งดให้บริการ/)).toHaveCount(0);
+  await expect(installs(page).getByRole("row").filter({ hasText: model }).getByText(/^งดให้บริการ/)).toHaveCount(0);
 
   // บันทึกการใช้งานเห็นทั้งสามเรื่อง
   await page.goto(`/audit?hideAuth=1&entity=app_install&q=${encodeURIComponent("คนขับกด")}`);
@@ -112,7 +115,7 @@ test.describe("ผู้ดูแลโครงการ CU", () => {
   test.use({ storageState: authFile("projectAdmin") });
   test("เห็นเครื่องในโครงการตัวเอง · ไม่เห็น key แอป / อัปเดตแอป", async ({ page }) => {
     await page.goto("/devices");
-    await expect(installs(page).getByRole("listitem").filter({ hasText: model })).toBeVisible();
+    await expect(installs(page).getByRole("row").filter({ hasText: model })).toBeVisible();
     await expect(keys(page)).toHaveCount(0);
     await expect(releases(page)).toHaveCount(0);
   });
@@ -121,8 +124,8 @@ test.describe("ผู้ดูแลโครงการ CU", () => {
 test("ลบเครื่องออกจากรายการ", async ({ page }) => {
   page.on("dialog", (d) => void d.accept());
   await page.goto("/devices");
-  await installs(page).getByRole("listitem").filter({ hasText: model }).getByRole("button", { name: "ลบ" }).click();
-  await expect(installs(page).getByRole("listitem").filter({ hasText: model })).toHaveCount(0);
+  await installs(page).getByRole("row").filter({ hasText: model }).getByRole("button", { name: "ลบ" }).click();
+  await expect(installs(page).getByRole("row").filter({ hasText: model })).toHaveCount(0);
 });
 
 test("ยกเลิก key แอป → ใช้ลงทะเบียนไม่ได้ทันที", async ({ page }) => {
