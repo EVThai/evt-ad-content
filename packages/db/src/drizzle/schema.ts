@@ -391,6 +391,15 @@ export const appInstalls = pgTable("app_installs", {
   adsRefreshAt: ts("ads_refresh_at"),
   /** ปิดใช้ = key ใช้ไม่ได้ แอปไม่ได้โฆษณา/คำสั่ง */
   disabledAt: ts("disabled_at"),
+  // ─── ข้อมูลรถ (AD-160) — ข้อมูลของรถ/บริษัท ไม่ใช่ข้อมูลส่วนบุคคล ───
+  /** เลขทะเบียนรถ — คนขับกรอกในแอป ส่งมาพร้อมเส้นทาง/สถานะ (เว็บแก้ไม่ได้) */
+  plateNumber: text("plate_number"),
+  /** เลข Chassis (เลขตัวถัง) — ผู้ดูแลกรอกบนเว็บ */
+  chassisNumber: text("chassis_number"),
+  /** คนขับกด "งดให้บริการ" ในแอปอยู่ */
+  outOfService: boolean("out_of_service").notNull().default(false),
+  /** เวลาที่สถานะให้บริการเปลี่ยนล่าสุด (ตามที่แอปรายงาน) */
+  serviceChangedAt: ts("service_changed_at"),
 });
 
 export const devices = pgTable(

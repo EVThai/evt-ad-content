@@ -30,6 +30,13 @@ export type AppInstallItem = {
   currentRouteId: number | null;
   adsRefreshAt: string | null;
   disabled: boolean;
+  /** เลขทะเบียนจากแอป (AD-160) */
+  plateNumber: string | null;
+  /** เลข Chassis ที่ผู้ดูแลกรอก */
+  chassisNumber: string | null;
+  /** คนขับกดงดให้บริการอยู่ */
+  outOfService: boolean;
+  serviceChangedAt: string | null;
 };
 
 /** เครื่องที่ผู้ใช้เห็น — project_admin: โครงการที่กำหนดให้หรือโครงการล่าสุดอยู่ในโครงการที่ดูแล */
@@ -64,6 +71,10 @@ export async function listAppInstalls(u: SessionUser, db: Db = getDb(), now = ne
     currentRouteId: i.currentRouteId,
     adsRefreshAt: i.adsRefreshAt?.toISOString() ?? null,
     disabled: !!i.disabledAt,
+    plateNumber: i.plateNumber,
+    chassisNumber: i.chassisNumber,
+    outOfService: i.outOfService,
+    serviceChangedAt: i.serviceChangedAt?.toISOString() ?? null,
   }));
 }
 
@@ -72,6 +83,8 @@ const patchSchema = z.object({
   assignedProjectCode: z.string().min(1).max(50).nullable().optional(),
   assignedRouteId: z.number().int().positive().nullable().optional(),
   disabled: z.boolean().optional(),
+  // เลข Chassis (เลขตัวถัง) — ผู้ดูแลกรอก · ว่าง = ล้าง · เลขทะเบียนมาจากแอปเท่านั้น (AD-160)
+  chassisNumber: z.string().trim().toUpperCase().max(30, "เลข Chassis ยาวได้ไม่เกิน 30 ตัวอักษร").optional(),
 });
 
 export const adminAppInstallRoutes = new Hono<AdminEnv>()
@@ -147,24 +160,26 @@ export const adminAppInstallRoutes = new Hono<AdminEnv>()
 
     const label = v.label === undefined ? cur.label : v.label || null;
     const disabledAt = v.disabled === undefined ? cur.disabledAt : v.disabled ? (cur.disabledAt ?? new Date()) : null;
+    const chassisNumber = v.chassisNumber === undefined ? cur.chassisNumber : v.chassisNumber || null;
     const changes = [
       label !== cur.label && `ชื่อ ${cur.label ?? "(ไม่มี)"} → ${label ?? "(ไม่มี)"}`,
       project !== cur.assignedProjectCode && `โครงการ ${cur.assignedProjectCode ?? "(ไม่กำหนด)"} → ${project ?? "(ไม่กำหนด)"}`,
       route !== cur.assignedRouteId && `เส้นทาง ${cur.assignedRouteId ?? "(ไม่กำหนด)"} → ${route ?? "(ไม่กำหนด)"}`,
       !!disabledAt !== !!cur.disabledAt && (disabledAt ? "ปิดใช้" : "เปิดใช้"),
+      chassisNumber !== cur.chassisNumber && `เลข Chassis ${cur.chassisNumber ?? "(ไม่มี)"} → ${chassisNumber ?? "(ไม่มี)"}`,
     ].filter(Boolean);
     if (changes.length) {
-      await db.update(s.appInstalls).set({ label, assignedProjectCode: project, assignedRouteId: route, disabledAt }).where(eq(s.appInstalls.id, cur.id));
+      await db.update(s.appInstalls).set({ label, assignedProjectCode: project, assignedRouteId: route, disabledAt, chassisNumber }).where(eq(s.appInstalls.id, cur.id));
       await audit({
         userId: me.id,
         action: "update",
         entity: "app_install",
         entityId: cur.id,
-        label: label ?? cur.model ?? cur.installId.slice(0, 8),
+        label: label ?? cur.plateNumber ?? cur.model ?? cur.installId.slice(0, 8),
         projectCode: project ?? cur.projectCode,
         changes: diffChanges(
-          { label: cur.label, assignedProjectCode: cur.assignedProjectCode, assignedRouteId: cur.assignedRouteId, disabled: !!cur.disabledAt },
-          { label, assignedProjectCode: project, assignedRouteId: route, disabled: !!disabledAt },
+          { label: cur.label, assignedProjectCode: cur.assignedProjectCode, assignedRouteId: cur.assignedRouteId, disabled: !!cur.disabledAt, chassisNumber: cur.chassisNumber },
+          { label, assignedProjectCode: project, assignedRouteId: route, disabled: !!disabledAt, chassisNumber },
         ),
         detail: changes.join(" · "),
       });
@@ -173,8 +188,8 @@ export const adminAppInstallRoutes = new Hono<AdminEnv>()
   });
 
 /** ชื่อ + โครงการของเครื่องสำหรับ audit */
-function installCtx(i: { label: string | null; model: string | null; installId: string; assignedProjectCode: string | null; projectCode: string | null }) {
-  return { label: i.label ?? i.model ?? i.installId.slice(0, 8), projectCode: i.assignedProjectCode ?? i.projectCode };
+function installCtx(i: { label: string | null; plateNumber: string | null; model: string | null; installId: string; assignedProjectCode: string | null; projectCode: string | null }) {
+  return { label: i.label ?? i.plateNumber ?? i.model ?? i.installId.slice(0, 8), projectCode: i.assignedProjectCode ?? i.projectCode };
 }
 
 async function findVisible(u: SessionUser, id: string) {
