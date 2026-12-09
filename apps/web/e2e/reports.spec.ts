@@ -47,6 +47,25 @@ test("แยกตามแคมเปญ: รวมทุกอุปกรณ
   expect(download.suggestedFilename()).toBe(`pop-project-${day}-${day}.csv`);
 });
 
+test("แยกตามผู้ลงโฆษณา / โฆษณา (AD-165): ผู้ลงโฆษณา → โฆษณา → แยกโครงการ · เวลาเป็นนาที · CSV", async ({ page }) => {
+  await page.goto(`/reports?from=${day}&to=${day}`);
+  await pick(page, "แยกตาม", "ผู้ลงโฆษณา");
+  await page.getByRole("button", { name: "ดูรายงาน" }).click();
+  await expect(page).toHaveURL(/groupBy=ad/);
+  const table = page.getByRole("table", { name: "รายงานตามผู้ลงโฆษณา" });
+  await expect(table.getByRole("columnheader")).toHaveText(["ผู้ลงโฆษณา / โฆษณา / โครงการ", "เล่น (ครั้ง)", "เล่นจบ", "เวลาเล่น (นาที)", "อุปกรณ์"]);
+  // โฆษณาชิ้น "ประกาศ" ของแคมเปญนี้: รวม 40 ครั้ง 6.7 นาที 2 อุปกรณ์ → CU 30 / KU 10
+  const ad = table.locator('tr[data-level="ad"]').filter({ hasText: `แคมเปญ ${name}` });
+  await expect(ad).toHaveCount(1);
+  await expect(ad.getByRole("cell")).toHaveText([/ประกาศ/, "40", "35 (88%)", "6.7", "2"]);
+  const projects = ad.locator('xpath=following-sibling::tr[@data-level="project"][position() <= 2]');
+  await expect(projects.nth(0).getByRole("cell")).toHaveText([/จุฬาลงกรณ์มหาวิทยาลัย/, "30", "25 (83%)", "5.0", "1"]);
+  await expect(projects.nth(1).getByRole("cell")).toHaveText([/มหาวิทยาลัยเกษตรศาสตร์/, "10", "10 (100%)", "1.7", "1"]);
+
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "CSV" }).click()]);
+  expect(download.suggestedFilename()).toBe(`pop-ad-${day}-${day}.csv`);
+});
+
 test("ช่วงวันที่กลับด้าน → แจ้งเตือน · ไม่มีข้อมูล → ข้อความว่าง", async ({ page }) => {
   await page.goto("/reports?from=2026-12-31&to=2026-01-01");
   await expect(page.getByRole("alert").filter({ hasText: "วันเริ่มต้องไม่หลังวันสิ้นสุด" })).toBeVisible();

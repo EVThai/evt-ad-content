@@ -134,6 +134,34 @@
       "when": 1796699295603,
       "tag": "0018_vehicle_info",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796724416043,
+      "tag": "0019_app_play_logs",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796725013519,
+      "tag": "0020_battery",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796726087548,
+      "tag": "0021_app_update_status",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796728099192,
+      "tag": "0022_battery_logs",
+      "breakpoints": true
     }
   ]
 }
