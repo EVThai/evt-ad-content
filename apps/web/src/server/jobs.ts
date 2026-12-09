@@ -3,7 +3,9 @@ import { and, eq, inArray, isNull, lt, notInArray, or, sql } from "drizzle-orm";
 import { getDb, schema as s } from "@evt/ad-db";
 import { ensureProjectAdvertiser } from "./advertisers";
 import { purgeAuditLogs } from "./audit";
+import { purgeBattery, rollupBattery } from "./battery";
 import { mediaInUse } from "./manifest";
+import { PLAY_LOG_MAX_AGE_DAYS, PLAY_LOG_RETENTION_DAYS } from "./play-retention";
 import { storage } from "./r2";
 import { stationApi } from "./station-api";
 
@@ -84,16 +86,33 @@ export async function rollupPlays() {
     group by 1, 2, 3
     on conflict (day, device_id, creative_id) do update
       set plays = excluded.plays, completed_plays = excluded.completed_plays, total_ms = excluded.total_ms`);
-  return { rows: res.rowCount ?? 0 };
+  // แอป StationAnnouncer (AD-163): สรุปใหม่ทั้งวันของทุกวันในช่วงที่แอปส่ง log ย้อนหลังได้ (PLAY_LOG_MAX_AGE_DAYS + 1 วันเผื่อขอบวัน)
+  // — แอปออฟไลน์หลายวันแล้วส่งทีหลังก็ยังถูกนับ · ช่วงนี้สั้นกว่าระยะเก็บ log ดิบ วันที่สรุปจึงมี log ครบเสมอ · ใช้ index started_at
+  const app = await getDb().execute(sql`
+    insert into app_play_daily (day, install_id, creative_id, project_code, plays, completed_plays, total_ms)
+    select (started_at at time zone 'Asia/Bangkok')::date, install_id, creative_id, project_code,
+           count(*), count(*) filter (where completed), sum(played_ms)
+    from app_play_logs
+    where started_at >= ((now() at time zone 'Asia/Bangkok')::date - ${PLAY_LOG_MAX_AGE_DAYS + 1}::int)::timestamp at time zone 'Asia/Bangkok'
+    group by 1, 2, 3, 4
+    on conflict (day, install_id, creative_id, project_code) do update
+      set plays = excluded.plays, completed_plays = excluded.completed_plays, total_ms = excluded.total_ms`);
+  // สรุปแบตรายวัน (AD-170) — รันในงานเดียวกันทุกชั่วโมง ไม่ต้องตั้ง cron เพิ่ม
+  const batteryRows = await rollupBattery();
+  return { rows: res.rowCount ?? 0, appRows: app.rowCount ?? 0, batteryRows };
 }
 
-/** ลบ log ดิบที่สรุปแล้วและเก่ากว่า 90 วัน + session หมดอายุ + audit log หมดอายุ (AUDIT_RETENTION_DAYS) */
+/** ลบ log ดิบที่สรุปแล้วและเก่ากว่า PLAY_LOG_RETENTION_DAYS + session หมดอายุ + audit log หมดอายุ (AUDIT_RETENTION_DAYS) */
 export async function purge() {
   const db = getDb();
-  const logs = await db.execute(sql`delete from play_logs where started_at < now() - interval '90 days'`);
+  // log ดิบเก็บสั้น (AD-167, Supabase Free) — ยอดอยู่ในสรุปรายวันแล้ว
+  const keep = sql`now() - make_interval(days => ${PLAY_LOG_RETENTION_DAYS}::int)`;
+  const logs = await db.execute(sql`delete from play_logs where started_at < ${keep}`);
+  const appLogs = await db.execute(sql`delete from app_play_logs where started_at < ${keep}`);
+  const batteryLogs = await purgeBattery(db);
   const sessions = await db.execute(sql`delete from sessions where expires_at < now()`);
   const auditLogs = await purgeAuditLogs(db);
-  return { playLogs: logs.rowCount ?? 0, sessions: sessions.rowCount ?? 0, auditLogs };
+  return { playLogs: logs.rowCount ?? 0, appPlayLogs: appLogs.rowCount ?? 0, batteryLogs, sessions: sessions.rowCount ?? 0, auditLogs };
 }
 
 /** ลบ object ใน R2 ที่ไม่ใช้แล้ว (AD-403) — แถว media_assets ยังอยู่ แค่บันทึก purged_at

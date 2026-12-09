@@ -1,13 +1,16 @@
 // API โฆษณาสำหรับแอป StationAnnouncer (AD-125) — สเปก: StationAnnouncer/docs/ads-api-spec.md
 // ยืนยันตัวตนด้วย x-api-key = key แอป (AD-126) ใช้ได้ทุกโครงการ ฝังในแอปตอน build · ออก/ยกเลิกที่หน้าอุปกรณ์ (DB เก็บ sha256)
 // ห้ามตอบ 200 + ads: [] ตอนระบบมีปัญหา — แอปจะลบโฆษณาทั้งหมดในเครื่อง (error ทั่วไปตอบ 500 จาก app.onError)
-import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { createMiddleware } from "hono/factory";
+import { z } from "zod";
 import { getDb, schema, type Db } from "@evt/ad-db";
 import { randomToken, sha256Hex } from "../crypto";
 import { activeEmergencies, announcementStyles, buildStationAds } from "../manifest";
 import { audit } from "../audit";
+import { PLAY_LOG_MAX_AGE_DAYS } from "../play-retention";
+import { maybeLogBattery, parseBatteryExtras } from "../battery";
 import { latestAppRelease } from "./admin-app-releases";
 import { storage } from "../r2";
 
@@ -68,6 +71,59 @@ const disabled = { error: "disabled", message: "เครื่องนี้�
 async function projectExists(code: string) {
   const [p] = await getDb().select({ code: schema.projectRefs.projectCode }).from(schema.projectRefs).where(eq(schema.projectRefs.projectCode, code)).limit(1);
   return !!p;
+}
+
+const appPlayLogBatchSchema = z.object({
+  logs: z
+    .array(
+      z.object({
+        /** id ฝั่งแอป (UUID) — กันส่งซ้ำ */
+        client_log_id: z.string().min(1).max(64),
+        /** ad_id จาก GET /projects/:code/ads */
+        ad_id: z.uuid(),
+        project_code: z.string().min(1).max(50),
+        route_id: z.number().int().positive().nullable().optional(),
+        started_at: z.iso.datetime({ offset: true }),
+        /** เวลาที่ขึ้นจอจริง (ไม่นับช่วงที่ถูกบัง) · สูงสุด 1 ชม. */
+        played_ms: z.number().int().nonnegative().max(3600e3),
+        /** เล่นครบเวลา (รูป) / จนจบ (วิดีโอ) */
+        completed: z.boolean(),
+      }),
+    )
+    .min(1)
+    .max(500),
+});
+
+/** แบตเตอรี่จาก header (AD-168) — % ต้องเป็นจำนวนเต็ม 0–100 ไม่งั้นไม่บันทึก · สถานะชาร์จไม่ส่ง/อ่านไม่ออก = null */
+export function parseBattery(pct: string | undefined, charging: string | undefined) {
+  if (pct === undefined || !/^\d{1,3}$/.test(pct.trim())) return null;
+  const n = Number(pct.trim());
+  if (n > 100) return null;
+  const c = charging?.trim().toLowerCase();
+  return { pct: n, charging: c === "true" || c === "1" ? true : c === "false" || c === "0" ? false : null };
+}
+
+/**
+ * สถานะอัปเดตแอปจาก header (AD-169): x-app-version-code · x-device-owner true/false · x-update-ready versionCode ที่รอติดตั้ง (ว่าง = ไม่มี)
+ * · x-update-error ข้อความผิดพลาดล่าสุด (encodeURIComponent, ว่าง = ไม่มี, ตัดที่ 200 ตัว) — ไม่มี x-app-version-code (แอปเก่า) = null ไม่แตะค่าเดิม
+ */
+export function parseUpdateStatus(header: (name: string) => string | undefined) {
+  const code = header("x-app-version-code")?.trim();
+  if (!code || !/^\d{1,10}$/.test(code)) return null;
+  const owner = header("x-device-owner")?.trim().toLowerCase();
+  const ready = header("x-update-ready")?.trim();
+  let error = header("x-update-error")?.trim() ?? "";
+  try {
+    error = decodeURIComponent(error);
+  } catch {
+    // ส่งมาไม่ได้เข้ารหัส — ใช้ตามที่ได้
+  }
+  return {
+    appVersionCode: Number(code),
+    deviceOwner: owner === "true" ? true : owner === "false" ? false : null,
+    updateReadyCode: ready && /^\d{1,10}$/.test(ready) ? Number(ready) : null,
+    updateError: error.slice(0, 200) || null,
+  };
 }
 
 export const PLATE_MAX = 30;
@@ -266,6 +322,59 @@ export const stationRoutes = new Hono()
     });
   })
 
+  // ประวัติการเล่นโฆษณา (AD-163) — แอปเก็บไว้ในเครื่องแล้วส่งเป็นชุด ส่งซ้ำได้ (กันซ้ำด้วย install_id + client_log_id)
+  // รับเฉพาะโฆษณาที่แคมเปญ target โครงการที่ส่งมา (ไม่ตรวจกับรายการปัจจุบัน — log ที่เล่นตอนออฟไลน์อาจเป็นแคมเปญที่จบแล้ว)
+  // ตอบ rejected = client_log_id ที่ไม่รับ แอปลบทิ้งได้ ไม่ต้องส่งซ้ำ
+  .post("/device/play-logs", async (c) => {
+    const key = c.req.header("x-device-key");
+    if (!key || key.length < 20) return c.json(unauthorized, 401);
+    const db = getDb();
+    const [d] = await db.select().from(schema.appInstalls).where(eq(schema.appInstalls.deviceKeyHash, sha256Hex(key))).limit(1);
+    if (!d) return c.json({ error: "unregistered", message: "ไม่พบเครื่องนี้ — ลงทะเบียนใหม่" }, 401);
+    if (d.disabledAt) return c.json(disabled, 403);
+    const parsed = appPlayLogBatchSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: "invalid_body", message: parsed.error.issues.slice(0, 3).map((i) => `${i.path.join(".")}: ${i.message}`).join(" · ") }, 400);
+
+    const now = Date.now();
+    const logs = parsed.data.logs;
+    const pairs = [...new Set(logs.map((l) => `${l.ad_id.toLowerCase()}|${l.project_code}`))];
+    const ids = [...new Set(logs.map((l) => l.ad_id.toLowerCase()))];
+    const allowed = new Set(
+      (
+        await db
+          .selectDistinct({ id: schema.creatives.id, project: schema.campaignTargets.projectCode })
+          .from(schema.creatives)
+          .innerJoin(schema.campaignTargets, eq(schema.campaignTargets.campaignId, schema.creatives.campaignId))
+          .where(inArray(schema.creatives.id, ids))
+      )
+        .map((r) => `${r.id}|${r.project}`)
+        .filter((p) => pairs.includes(p)),
+    );
+    const rejected: string[] = [];
+    const values: (typeof schema.appPlayLogs.$inferInsert)[] = [];
+    for (const l of logs) {
+      const startedAt = new Date(l.started_at);
+      const age = now - startedAt.getTime();
+      // เก่าเกินระยะที่งานสรุปยอดย้อนไปนับ หรือนาฬิกาเครื่องล้ำอนาคต = ไม่รับ
+      if (!allowed.has(`${l.ad_id.toLowerCase()}|${l.project_code}`) || age > PLAY_LOG_MAX_AGE_DAYS * 86400e3 || age < -10 * 60e3) {
+        rejected.push(l.client_log_id);
+        continue;
+      }
+      values.push({
+        installId: d.installId,
+        clientLogId: l.client_log_id,
+        creativeId: l.ad_id.toLowerCase(),
+        projectCode: l.project_code,
+        routeId: l.route_id ?? null,
+        startedAt,
+        playedMs: l.played_ms,
+        completed: l.completed,
+      });
+    }
+    if (values.length) await db.insert(schema.appPlayLogs).values(values).onConflictDoNothing();
+    return c.json({ accepted: values.length, rejected });
+  })
+
   // แอปถามทุก 1 นาที: ส่งโครงการ/เส้นทางที่เปิดอยู่มา (x-project-code, x-route-id) ได้คำสั่งกลับไป
   .get("/device/state", async (c) => {
     const key = c.req.header("x-device-key");
@@ -281,10 +390,28 @@ export const stationRoutes = new Hono()
     const version = c.req.header("x-app-version")?.trim().slice(0, 50) || null;
     // โครงการที่รายงานมาต้องมีอยู่จริง (กัน FK ล้ม) — ไม่มีก็ไม่บันทึกโครงการ
     const knownProject = project && (project === d.projectCode || (await projectExists(project))) ? project : d.projectCode;
+    // แบตเตอรี่โทรศัพท์ (AD-168): x-battery-pct 0–100 · x-battery-charging true/false — แอปเก่าไม่ส่ง = ไม่แตะค่าเดิม
+    const battery = parseBattery(c.req.header("x-battery-pct"), c.req.header("x-battery-charging"));
+    // สถานะอัปเดตแอป (AD-169) — แอปตั้งแต่ 1.0.5 ส่ง x-app-version-code เสมอ ใช้เป็นตัวบอกว่ามีรายงานสถานะมาด้วย
+    const update = parseUpdateStatus(c.req.header.bind(c.req));
+    const now = new Date();
     await db
       .update(schema.appInstalls)
-      .set({ lastSeenAt: new Date(), projectCode: knownProject, currentRouteId, ...(version ? { appVersion: version } : {}) })
+      .set({
+        lastSeenAt: now,
+        projectCode: knownProject,
+        currentRouteId,
+        ...(version ? { appVersion: version } : {}),
+        ...(battery ? { batteryPct: battery.pct, batteryCharging: battery.charging, batteryAt: now } : {}),
+        ...(update ? { ...update, updateReportedAt: now } : {}),
+      })
       .where(eq(schema.appInstalls.id, d.id));
+    // ประวัติแบต (AD-170) — ทุก ~5 นาที พร้อมแหล่งไฟ อุณหภูมิ เปิดเส้นทาง/ต่อ dongle อยู่ไหม · บันทึกไม่ได้ไม่กระทบคำตอบ
+    if (battery) {
+      await maybeLogBattery(db, d, { pct: battery.pct, charging: battery.charging, ...parseBatteryExtras(c.req.header.bind(c.req)), onRoute: currentRouteId !== null }, now).catch((e) =>
+        console.error("battery log failed", e),
+      );
+    }
     c.header("Cache-Control", "private, no-cache");
     return c.json({
       device_id: d.id,
@@ -295,6 +422,8 @@ export const stationRoutes = new Hono()
       plate_number: d.plateNumber,
       out_of_service: d.outOfService,
       ads_refresh_at: d.adsRefreshAt?.toISOString() ?? null,
+      // ผู้ดูแลกด "สั่งอัปเดตแอป" (AD-169) — แอปเช็กเวอร์ชันทันทีเมื่อค่านี้ใหม่กว่าที่เคยทำ
+      app_update_at: d.appUpdateAt?.toISOString() ?? null,
       ...(await stateAnnouncements(db, knownProject, currentRouteId, d.id, new URL(c.req.url).origin)),
       server_time: new Date().toISOString(),
     });

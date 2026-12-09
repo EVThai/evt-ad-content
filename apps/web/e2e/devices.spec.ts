@@ -2,8 +2,11 @@
 // · อัปโหลดเวอร์ชันแอป (APK) / versionCode ต่ำ / ยกเลิก · สิทธิ์ของผู้ดูแลโครงการ
 import { randomUUID } from "crypto";
 import { expect, test, type Page } from "@playwright/test";
+import { createCampaign, sql, todayBkk } from "./api";
 import { authFile } from "./env";
 import { combobox, pick, uniq } from "./helpers";
+
+const CRON_SECRET = "e2e-cron-secret-0123456789";
 
 test.describe.configure({ mode: "serial" });
 
@@ -38,15 +41,27 @@ test("เครื่องลงทะเบียนเอง → ตั้ง
   await page.goto("/devices");
   const item = installs(page).getByRole("row").filter({ hasText: model });
   await expect(item).toContainText("แอป 1.0.1");
-  await expect(installs(page).getByRole("columnheader")).toHaveText(["เครื่อง", "ข้อมูลรถ", "สถานะล่าสุด", "กำหนดจากเว็บ", "จัดการ"]);
+  await expect(installs(page).getByRole("columnheader")).toHaveText([/^เครื่อง/, /^ข้อมูลรถ/, /^สถานะล่าสุด/, /^กำหนดจากเว็บ/, "จัดการ"]);
   await expect(item.getByText("ใช้งานอยู่", { exact: true })).toBeVisible();
   // รอให้บันทึก (PATCH) เสร็จก่อนโหลดหน้าใหม่ — ไม่งั้น reload ตัดคำขอทิ้ง
   const saved = () => page.waitForResponse((r) => r.request().method() === "PATCH" && r.url().includes("/api/admin/app-installs/"));
-  await item.getByLabel("ชื่อเครื่อง").fill("รถ E2E 1");
-  await Promise.all([saved(), item.getByLabel("ชื่อเครื่อง").press("Enter")]);
+  await expect(item.getByTestId("install-name")).toHaveText("ยังไม่ตั้งชื่อ");
+  // ตั้งชื่อผ่าน popup (AD-163) · ยกเลิก = ไม่บันทึก
+  await item.getByRole("button", { name: /^แก้ไขชื่อเครื่องและข้อมูลรถ/ }).click();
+  let dialog = page.getByRole("dialog", { name: "แก้ไขเครื่อง" });
+  await dialog.getByLabel("ชื่อเครื่อง").fill("ไม่บันทึก");
+  await dialog.getByRole("button", { name: "ยกเลิก" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(item.getByTestId("install-name")).toHaveText("ยังไม่ตั้งชื่อ");
+  await item.getByRole("button", { name: /^แก้ไขชื่อเครื่องและข้อมูลรถ/ }).click();
+  dialog = page.getByRole("dialog", { name: "แก้ไขเครื่อง" });
+  await expect(dialog.getByLabel("ชื่อเครื่อง")).toHaveValue("");
+  await dialog.getByLabel("ชื่อเครื่อง").fill("รถ E2E 1");
+  await Promise.all([saved(), dialog.getByRole("button", { name: "บันทึก" }).click()]);
+  await expect(dialog).toHaveCount(0);
   await page.reload();
   const named = installs(page).getByRole("row").filter({ hasText: model });
-  await expect(named.getByLabel("ชื่อเครื่อง")).toHaveValue("รถ E2E 1");
+  await expect(named.getByTestId("install-name")).toHaveText("รถ E2E 1");
 
   await Promise.all([saved(), pick(named, "โครงการ", "(CU)")]);
   await expect(combobox(named, "เส้นทาง")).toBeEnabled();
@@ -82,11 +97,30 @@ test("ข้อมูลรถ (AD-160): เลขทะเบียน + งด
   await expect(row.getByText(/^ใช้งานอยู่$/)).toHaveCount(0);
 
   const saved = () => page.waitForResponse((r) => r.request().method() === "PATCH" && r.url().includes("/api/admin/app-installs/"));
-  await row.getByLabel("เลข Chassis").fill("mr0fz29g001234567");
-  await expect(row.getByLabel("เลข Chassis")).toHaveValue("MR0FZ29G001234567");
-  await Promise.all([saved(), row.getByLabel("เลข Chassis").press("Enter")]);
+  await row.getByRole("button", { name: /^แก้ไขชื่อเครื่องและข้อมูลรถ/ }).click();
+  const dialog = page.getByRole("dialog", { name: "แก้ไขเครื่อง" });
+  await expect(dialog.getByTestId("dialog-plate")).toHaveText("1กข 1234"); // แสดงอย่างเดียว
+  await expect(dialog.getByLabel("ชื่อเครื่อง")).toHaveValue("รถ E2E 1");
+  await dialog.getByLabel("เลข Chassis").fill("mr0fz29g001234567");
+  await expect(dialog.getByLabel("เลข Chassis")).toHaveValue("MR0FZ29G001234567");
+  await Promise.all([saved(), dialog.getByLabel("เลข Chassis").press("Enter")]);
+  await expect(dialog).toHaveCount(0);
   await page.reload();
-  await expect(installs(page).getByRole("row").filter({ hasText: model }).getByLabel("เลข Chassis")).toHaveValue("MR0FZ29G001234567");
+  await expect(installs(page).getByRole("row").filter({ hasText: model }).getByTestId("chassis")).toHaveText("MR0FZ29G001234567");
+
+  // แบตเตอรี่ (AD-168): ส่งมากับการถามสถานะทุกนาที · ต่ำกว่า 20% และไม่ชาร์จ = แดง + นับในสรุป
+  const state = (pct: string, charging: string) =>
+    page.request.get("/api/station/device/state", { headers: { "x-api-key": appKey, "x-device-key": deviceKey, "x-battery-pct": pct, "x-battery-charging": charging } });
+  expect((await state("15", "false")).ok()).toBe(true);
+  await page.reload();
+  const battery = installs(page).getByRole("row").filter({ hasText: model }).getByTestId("battery");
+  await expect(battery).toHaveAttribute("aria-label", "แบตเตอรี่ 15% (ต่ำ)");
+  await expect(battery).toHaveText("15%");
+  await expect(installs(page).getByText(/แบตต่ำกว่า 20% และไม่ได้ชาร์จ \d+ เครื่อง/)).toBeVisible();
+  expect((await state("15", "true")).ok()).toBe(true);
+  await page.reload();
+  await expect(installs(page).getByRole("row").filter({ hasText: model }).getByTestId("battery")).toHaveAttribute("aria-label", "แบตเตอรี่ 15% กำลังชาร์จ");
+  await expect(installs(page).getByRole("row").filter({ hasText: model }).getByTestId("battery")).toHaveText("15% ⚡");
 
   // กลับมาให้บริการ → ป้ายหาย
   expect((await app("/device/status", { out_of_service: false })).ok()).toBe(true);
@@ -102,6 +136,127 @@ test("ข้อมูลรถ (AD-160): เลขทะเบียน + งด
   await expect(page.getByRole("row").filter({ hasText: "เลขทะเบียน (ไม่มี) → 1กข 1234" })).toHaveCount(1);
   await page.goto("/audit?hideAuth=1&entity=app_install&q=MR0FZ29G001234567");
   await expect(page.getByRole("row").filter({ hasText: "เลข Chassis" })).toHaveCount(1);
+});
+
+test("กรองเครื่อง (AD-163): ชื่อ · ข้อมูลรถ · เวอร์ชันแอป · โครงการ · เส้นทาง · ล้างตัวกรอง", async ({ page }) => {
+  await page.goto("/devices");
+  const box = installs(page);
+  const search = box.getByRole("search", { name: "กรองเครื่อง" });
+  const mine = box.getByRole("row").filter({ hasText: model });
+  const count = search.getByText(/^แสดง \d+ จาก \d+ เครื่อง$/);
+  await expect(mine).toHaveCount(1);
+
+  await search.getByLabel("ชื่อเครื่อง").fill("e2e 1"); // ไม่สนตัวพิมพ์
+  await expect(mine).toHaveCount(1);
+  await search.getByLabel("ชื่อเครื่อง").fill("ไม่มีเครื่องชื่อนี้");
+  await expect(mine).toHaveCount(0);
+  await expect(box.getByText("ไม่มีเครื่องที่ตรงกับตัวกรอง")).toBeVisible();
+  await search.getByRole("button", { name: "ล้างตัวกรอง" }).click();
+  await expect(mine).toHaveCount(1);
+
+  await search.getByLabel("ข้อมูลรถ").fill("1กข1234"); // ไม่สนช่องว่าง
+  await expect(mine).toHaveCount(1);
+  await search.getByLabel("ข้อมูลรถ").fill("MR0FZ29G");
+  await expect(mine).toHaveCount(1);
+  await search.getByLabel("ข้อมูลรถ").fill("");
+
+  await pick(search, "กรองเวอร์ชันแอป", "1.0.1");
+  await expect(mine).toHaveCount(1);
+  await pick(search, "กรองโครงการ", "(KU)");
+  await expect(mine).toHaveCount(0);
+  await pick(search, "กรองโครงการ", "(CU)");
+  await expect(mine).toHaveCount(1);
+  await pick(search, "กรองเส้นทาง", "สาย 1");
+  await expect(mine).toHaveCount(1);
+  await expect(count).toBeVisible();
+  await search.getByRole("button", { name: "ล้างตัวกรอง" }).click();
+  await expect(search.getByRole("button", { name: "ล้างตัวกรอง" })).toHaveCount(0);
+});
+
+test("จัดเรียงเครื่อง (AD-166): หัวตาราง · เรียงตาม · กลับด้าน · เวอร์ชันแบบตัวเลข · ค่าว่างอยู่ท้ายเสมอ", async ({ page }) => {
+  // สองเครื่องทดสอบ: A แอป 1.0.10 ไม่ตั้งชื่อ · B แอป 1.0.9 ชื่อ "ก รถเรียง"
+  const tag = uniq("E2E Sort");
+  const reg = async (suffix: string, version: string) =>
+    ((await (await page.request.post("/api/station/devices/register", { headers: { "x-api-key": appKey }, data: { install_id: randomUUID(), app_version: version, model: `${tag} ${suffix}` } })).json()) as { device_id: string })
+      .device_id;
+  const a = await reg("A", "1.0.10");
+  const b = await reg("B", "1.0.9");
+  expect((await page.request.patch(`/api/admin/app-installs/${b}`, { data: { label: "ก รถเรียง" } })).ok()).toBe(true);
+
+  await page.goto("/devices");
+  const box = installs(page);
+  await box.getByRole("search", { name: "กรองเครื่อง" }).getByLabel("ชื่อเครื่อง").fill(tag);
+  const order = () => box.getByRole("row").filter({ hasText: tag }).getByText(/แอป 1\.0\.\d+/).allTextContents();
+  const rows = box.getByRole("row").filter({ hasText: tag });
+  await expect(rows).toHaveCount(2);
+
+  // เวอร์ชัน: 1.0.9 < 1.0.10 (ไม่ใช่เทียบตัวอักษร)
+  await box.getByLabel("เรียงตาม").selectOption("version");
+  expect((await order()).map((t) => t.match(/1\.0\.\d+/)![0])).toEqual(["1.0.9", "1.0.10"]);
+  await box.getByRole("button", { name: /กดเพื่อกลับด้าน/ }).click();
+  expect((await order()).map((t) => t.match(/1\.0\.\d+/)![0])).toEqual(["1.0.10", "1.0.9"]);
+
+  // หัวตาราง "เครื่อง" = ชื่อ · เครื่องไม่มีชื่ออยู่ท้ายทั้งสองทิศ
+  const nameHeader = box.getByRole("columnheader", { name: /^เครื่อง/ });
+  await nameHeader.getByRole("button").click();
+  await expect(nameHeader).toHaveAttribute("aria-sort", "ascending");
+  await expect(rows.first().getByTestId("install-name")).toHaveText("ก รถเรียง");
+  await nameHeader.getByRole("button").click();
+  await expect(nameHeader).toHaveAttribute("aria-sort", "descending");
+  await expect(rows.first().getByTestId("install-name")).toHaveText("ก รถเรียง");
+  await expect(rows.last().getByTestId("install-name")).toHaveText("ยังไม่ตั้งชื่อ");
+  await expect(box.getByLabel("เรียงตาม")).toHaveValue("name");
+
+  // ค่าเริ่มต้น = ติดต่อล่าสุดก่อน (B ลงทะเบียนทีหลัง)
+  await page.reload();
+  await expect(box.getByRole("columnheader", { name: /^สถานะล่าสุด/ })).toHaveAttribute("aria-sort", "descending");
+  for (const id of [a, b]) await page.request.delete(`/api/admin/app-installs/${id}`);
+});
+
+test("ประวัติการเล่นโฆษณา (AD-163): แอปส่ง log → สรุปยอด → รายงานแยกตามอุปกรณ์เห็นชื่อเครื่อง · ทะเบียน", async ({ page }) => {
+  const name = uniq("E2E เล่นในรถ");
+  const campaignId = await createCampaign(page.request, { name, kind: "system", targets: ["CU"], creatives: [{ text: "ประกาศ" }], until: "approve" });
+  const [cr] = await sql<{ id: string }>("select id from creatives where campaign_id = $1", [campaignId]);
+  const startedAt = new Date(Date.now() - 5 * 60e3).toISOString();
+  const logs = [1, 2, 3].map((n) => ({ client_log_id: `${name}-${n}`, ad_id: cr.id, project_code: "CU", route_id: 101, started_at: startedAt, played_ms: 10000, completed: n !== 3 }));
+  const res = await page.request.post("/api/station/device/play-logs", { headers: { "x-api-key": appKey, "x-device-key": deviceKey }, data: { logs } });
+  expect(await res.json()).toEqual({ accepted: 3, rejected: [] });
+  const job = await page.request.get("/api/cron/rollup-plays", { headers: { authorization: `Bearer ${CRON_SECRET}` } });
+  expect(job.ok()).toBe(true);
+
+  const day = todayBkk();
+  await page.goto(`/reports?from=${day}&to=${day}&groupBy=device&campaignId=${campaignId}`);
+  const row = page.getByRole("row").filter({ hasText: "รถ E2E 1 · 1กข 1234" });
+  await expect(row).toContainText("3");
+  await expect(row).toContainText("2 (67%)");
+});
+
+test("วิเคราะห์แบตเตอรี่ (AD-170): ประวัติ → สรุปรายวัน → ตารางต่อเครื่อง + ข้อสังเกต · เลือกช่วง · CSV", async ({ page }) => {
+  const [dev] = await sql<{ id: string }>("select id from app_installs where model = $1", [model]);
+  // ล้างจุดที่บันทึกจริงจาก test ก่อนหน้า (แบต 15%) ให้ผลไม่ขึ้นกับเวลาที่รัน
+  await sql("delete from app_battery_logs where app_install_id = $1", [dev.id]);
+  // วันนี้ 06:00 เวลาไทย: ไม่เสียบไฟ 1 ชม. ลด 12 %/ชม. แล้วเสียบ USB 1 ชม. แต่แบตยังลด
+  const t0 = Date.parse(`${todayBkk()}T06:00:00+07:00`);
+  const values: string[] = [];
+  for (let i = 0; i <= 12; i++) values.push(`('${dev.id}', '${new Date(t0 + i * 300e3).toISOString()}', ${90 - i}, false, 'none', 41, true, false)`);
+  for (let j = 1; j <= 12; j++) values.push(`('${dev.id}', '${new Date(t0 + (60 + j * 5) * 60e3).toISOString()}', ${78 - j}, true, 'usb', 46, true, true)`);
+  await sql(`insert into app_battery_logs (app_install_id, at, pct, charging, plugged, temp_c, on_route, dongle) values ${values.join(",")}`);
+  expect((await page.request.get("/api/cron/rollup-plays", { headers: { authorization: `Bearer ${CRON_SECRET}` } })).ok()).toBe(true);
+
+  await page.goto("/devices");
+  const section = page.locator("section").filter({ has: page.getByRole("heading", { name: "วิเคราะห์แบตเตอรี่" }) });
+  await expect(section.getByRole("link", { name: "7 วัน" })).toHaveAttribute("aria-current", "page");
+  const row = section.getByRole("table", { name: "แบตเตอรี่ต่อเครื่อง" }).getByRole("row").filter({ hasText: "รถ E2E 1" });
+  await expect(row.getByRole("cell")).toHaveText([/รถ E2E 1/, "12.0", "12.0", "—", "1.0 / 1.0", "60", "66", "0", "46.0"]);
+  await expect(section.getByRole("list", { name: "ข้อสังเกต" })).toContainText("เสียบไฟอยู่แต่แบตยังลด");
+  await expect(section.getByRole("list", { name: "ข้อสังเกต" })).toContainText("แบตร้อนถึง 45°C");
+
+  await section.getByRole("link", { name: "วันนี้" }).click();
+  await expect(page).toHaveURL(/battery=1/);
+  await expect(section.getByRole("link", { name: "วันนี้" })).toHaveAttribute("aria-current", "page");
+  await expect(row).toBeVisible();
+  const [download] = await Promise.all([page.waitForEvent("download"), section.getByRole("link", { name: "CSV รายวัน" }).click()]);
+  expect(download.suggestedFilename()).toBe("battery-1d.csv");
 });
 
 test("สั่งอัพเดตโฆษณาทุกเครื่อง → แจ้งจำนวน", async ({ page }) => {
@@ -156,6 +311,33 @@ test("อัปโหลดเวอร์ชันแอป → พร้อม
   // ช่อง min ของ browser กันไว้ก่อน — ส่งตรงไป API เพื่อตรวจฝั่งเซิร์ฟเวอร์
   const low = await page.request.post("/api/admin/app-releases/upload-url", { data: { versionCode: 400, versionName: "old", bytes: 10 } });
   expect(low.status()).toBe(409);
+
+  // อัปเดตแอปจากเว็บ (AD-169): เครื่องเก่าขึ้น "มีเวอร์ชันใหม่" · สั่งต่อเครื่อง/ทุกเครื่อง · แอปรายงาน "รอกดติดตั้ง" / ติดตั้งไม่สำเร็จ
+  const k = await (await page.request.post("/api/admin/app-keys", { data: { label: "E2E update" } })).json();
+  const oldModel = uniq("E2E Old");
+  const dev = (await (await page.request.post("/api/station/devices/register", { headers: { "x-api-key": k.apiKey }, data: { install_id: randomUUID(), app_version: "1.0.1", model: oldModel } })).json()) as {
+    device_id: string;
+    device_key: string;
+  };
+  await page.reload();
+  const box = installs(page);
+  const oldRow = box.getByRole("row").filter({ hasText: oldModel });
+  await expect(oldRow.getByTestId("update-status")).toContainText("มีเวอร์ชันใหม่ 9.9-e2e");
+  await expect(oldRow.getByTestId("update-status")).toContainText("ต้องกดติดตั้งที่เครื่อง");
+  await oldRow.getByRole("button", { name: "สั่งอัปเดตแอป" }).click();
+  await expect(oldRow.getByText(/^สั่งอัปเดตแอป \d/)).toBeVisible();
+  await box.getByRole("button", { name: /^สั่งอัปเดตแอปเป็น 9\.9-e2e \(\d+ เครื่อง\)$/ }).click();
+  await expect(box.getByText(/สั่งอัปเดตแอปแล้ว \d+ เครื่อง/)).toBeVisible();
+  // แอปรุ่นใหม่รายงาน: ดาวน์โหลดแล้วรอกด → ติดตั้งไม่สำเร็จ
+  const report = (h: Record<string, string>) =>
+    page.request.get("/api/station/device/state", { headers: { "x-api-key": k.apiKey, "x-device-key": dev.device_key, "x-app-version-code": "28", ...h } });
+  await report({ "x-update-ready": "500" });
+  await page.reload();
+  await expect(oldRow.getByTestId("update-status")).toContainText("ดาวน์โหลดแล้ว รอคนขับกดติดตั้ง");
+  await report({ "x-update-ready": "500", "x-update-error": encodeURIComponent("ติดตั้งไม่สำเร็จ: INSTALL_FAILED_TEST") });
+  await page.reload();
+  await expect(oldRow.getByTestId("update-status")).toContainText("ติดตั้งไม่สำเร็จ: ติดตั้งไม่สำเร็จ: INSTALL_FAILED_TEST");
+  await page.request.delete(`/api/admin/app-installs/${dev.device_id}`);
 
   await item.getByRole("button", { name: "ยกเลิก" }).click();
   await expect(item.getByRole("button", { name: "ยกเลิก" })).toHaveCount(0);

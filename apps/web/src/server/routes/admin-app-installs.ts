@@ -1,12 +1,18 @@
 // เครื่องที่ติดตั้งแอป StationAnnouncer (AD-127, AD-134) — ดู · ตั้งชื่อ · กำหนดโครงการ/เส้นทาง · สั่งอัพเดตโฆษณา · ปิดใช้ · ลบ (AD-141)
 // super_admin ทุกเครื่อง · project_admin เฉพาะเครื่องของโครงการที่ดูแล (โครงการที่กำหนดให้ หรือที่ขอโฆษณาล่าสุด) และกำหนดได้เฉพาะโครงการตัวเอง
-import { and, desc, eq, inArray, or } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { getDb, schema, type Db } from "@evt/ad-db";
 import { APP_SILENT_HOURS } from "@evt/ad-shared";
 import { audit, diffChanges } from "../audit";
 import { canAccessProject, requireAdmin, type AdminEnv, type SessionUser } from "../auth";
+import { isOutdated } from "../app-version";
+import { BATTERY_PERIODS, batteryAnalysis, batteryDailyCsv, batteryInsights } from "../battery";
+
+/** ช่วงวิเคราะห์แบต 1 / 7 / 30 วัน — ค่าอื่น = 7 */
+export const batteryDays = (v: string | undefined) => ((BATTERY_PERIODS as readonly number[]).includes(Number(v)) ? Number(v) : 7);
+import { latestAppRelease } from "./admin-app-releases";
 
 const s = schema;
 
@@ -37,7 +43,18 @@ export type AppInstallItem = {
   /** คนขับกดงดให้บริการอยู่ */
   outOfService: boolean;
   serviceChangedAt: string | null;
+  /** แบตเตอรี่โทรศัพท์ล่าสุด (AD-168) — null = แอปเวอร์ชันที่ยังไม่ส่ง */
+  batteryPct: number | null;
+  batteryCharging: boolean | null;
+  batteryAt: string | null;
+  /** อัปเดตแอป (AD-169) — null = แอปเวอร์ชันที่ยังไม่รายงาน */
+  appVersionCode: number | null;
+  deviceOwner: boolean | null;
+  updateReadyCode: number | null;
+  updateError: string | null;
+  appUpdateAt: string | null;
 };
+
 
 /** เครื่องที่ผู้ใช้เห็น — project_admin: โครงการที่กำหนดให้หรือโครงการล่าสุดอยู่ในโครงการที่ดูแล */
 function visible(u: SessionUser) {
@@ -75,6 +92,14 @@ export async function listAppInstalls(u: SessionUser, db: Db = getDb(), now = ne
     chassisNumber: i.chassisNumber,
     outOfService: i.outOfService,
     serviceChangedAt: i.serviceChangedAt?.toISOString() ?? null,
+    batteryPct: i.batteryPct,
+    batteryCharging: i.batteryCharging,
+    batteryAt: i.batteryAt?.toISOString() ?? null,
+    appVersionCode: i.appVersionCode,
+    deviceOwner: i.deviceOwner,
+    updateReadyCode: i.updateReadyCode,
+    updateError: i.updateError,
+    appUpdateAt: i.appUpdateAt?.toISOString() ?? null,
   }));
 }
 
@@ -92,6 +117,23 @@ export const adminAppInstallRoutes = new Hono<AdminEnv>()
 
   .get("/", async (c) => c.json({ installs: await listAppInstalls(c.get("user")) }))
 
+  // วิเคราะห์แบต (AD-170): JSON ต่อเครื่อง + ข้อสังเกต · CSV สรุปรายวันสำหรับวิเคราะห์ต่อ (การส่งออกถูกบันทึก)
+  .get("/battery", async (c) => {
+    const days = batteryDays(c.req.query("days"));
+    const rows = await batteryAnalysis(c.get("user"), days);
+    return c.json({ days, rows, insights: batteryInsights(rows) });
+  })
+  .get("/battery.csv", async (c) => {
+    const me = c.get("user");
+    const days = batteryDays(c.req.query("days"));
+    const csv = await batteryDailyCsv(me, days);
+    await audit({ userId: me.id, action: "export", entity: "report", detail: `ประวัติแบตเตอรี่รายวัน ${days} วัน · ${Math.max(csv.split("\r\n").length - 2, 0)} แถว` });
+    c.header("Content-Type", "text/csv; charset=utf-8");
+    c.header("Content-Disposition", `attachment; filename="battery-${days}d.csv"`);
+    c.header("Cache-Control", "no-store");
+    return c.body(csv);
+  })
+
   // สั่งอัพเดตโฆษณาทุกเครื่องที่เห็น (เลือกโครงการได้ ?project=) — เครื่องทำภายใน ~1 นาทีตอนแอปเปิดอยู่
   .post("/refresh-ads", async (c) => {
     const me = c.get("user");
@@ -101,6 +143,32 @@ export const adminAppInstallRoutes = new Hono<AdminEnv>()
     const rows = await getDb().update(s.appInstalls).set({ adsRefreshAt: new Date() }).where(where).returning({ id: s.appInstalls.id });
     await audit({ userId: me.id, action: "update", entity: "app_install", projectCode: project ?? null, detail: `สั่งอัพเดตโฆษณา ${rows.length} เครื่อง${project ? ` (โครงการ ${project})` : ""}` });
     return c.json({ ok: true, count: rows.length });
+  })
+
+  // สั่งอัปเดตแอป (AD-169) — แอปเช็กเวอร์ชันใหม่ทันทีในรอบถามถัดไป (~1 นาที) ไม่ต้องรอรอบรายวัน
+  // ทุกเครื่อง = เฉพาะเครื่องที่ลงทะเบียนแล้ว ไม่ปิดใช้ และยังไม่ใช่เวอร์ชันล่าสุด
+  .post("/update-app", async (c) => {
+    const me = c.get("user");
+    const latest = await latestAppRelease();
+    if (!latest) return c.json({ error: "no_release", message: "ยังไม่มีเวอร์ชันให้ติดตั้ง — อัปโหลด APK ก่อน" }, 409);
+    const db = getDb();
+    const targets = (await db.select().from(s.appInstalls).where(and(visible(me), isNotNull(s.appInstalls.deviceKeyHash), isNull(s.appInstalls.disabledAt)))).filter((i) =>
+      isOutdated(i, latest),
+    );
+    if (targets.length) await db.update(s.appInstalls).set({ appUpdateAt: new Date() }).where(inArray(s.appInstalls.id, targets.map((t) => t.id)));
+    await audit({ userId: me.id, action: "update", entity: "app_install", detail: `สั่งอัปเดตแอปเป็น ${latest.versionName} (${latest.versionCode}) ${targets.length} เครื่อง` });
+    return c.json({ ok: true, count: targets.length, versionName: latest.versionName });
+  })
+
+  .post("/:id/update-app", async (c) => {
+    const me = c.get("user");
+    const cur = await findVisible(me, c.req.param("id"));
+    if (!cur) return c.json({ error: "not_found" }, 404);
+    const latest = await latestAppRelease();
+    if (!latest) return c.json({ error: "no_release", message: "ยังไม่มีเวอร์ชันให้ติดตั้ง — อัปโหลด APK ก่อน" }, 409);
+    await getDb().update(s.appInstalls).set({ appUpdateAt: new Date() }).where(eq(s.appInstalls.id, cur.id));
+    await audit({ userId: me.id, action: "update", entity: "app_install", entityId: cur.id, ...installCtx(cur), detail: `สั่งอัปเดตแอปเป็น ${latest.versionName} (${latest.versionCode})` });
+    return c.json({ ok: true, versionName: latest.versionName });
   })
 
   .post("/:id/refresh-ads", async (c) => {

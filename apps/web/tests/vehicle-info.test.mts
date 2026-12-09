@@ -111,6 +111,37 @@ describe("งดให้บริการ", () => {
   });
 });
 
+describe("แบตเตอรี่โทรศัพท์ (AD-168)", () => {
+  const ask = (headers: Record<string, string>) => app.request("/api/station/device/state", { headers: { "x-api-key": apiKey, "x-device-key": KEY, ...headers } });
+
+  test("ส่งมากับ device/state → เก็บค่าล่าสุด + เวลา · หน้าอุปกรณ์ได้ค่า", async () => {
+    assert.equal((await ask({ "x-battery-pct": "45", "x-battery-charging": "true" })).status, 200);
+    let d = await row();
+    assert.equal(d.batteryPct, 45);
+    assert.equal(d.batteryCharging, true);
+    assert.ok(d.batteryAt && Date.now() - d.batteryAt.getTime() < 60e3);
+    await ask({ "x-battery-pct": "12", "x-battery-charging": "false" });
+    d = await row();
+    assert.deepEqual([d.batteryPct, d.batteryCharging], [12, false]);
+    const { installs } = (await (await app.request("/api/admin/app-installs", { headers: { cookie: C.root } })).json()) as { installs: Record<string, unknown>[] };
+    const i = installs.find((x) => x.id === reg.device_id)!;
+    assert.deepEqual([i.batteryPct, i.batteryCharging, typeof i.batteryAt], [12, false, "string"]);
+  });
+
+  test("แอปเก่าไม่ส่ง / ค่าผิด (เกิน 100, ติดลบ, ทศนิยม, ไม่ใช่ตัวเลข) → ไม่แตะค่าเดิม · สถานะชาร์จอ่านไม่ออก = null", async () => {
+    for (const pct of [undefined, "101", "-5", "45.5", "abc", ""]) {
+      const r = await ask(pct === undefined ? {} : { "x-battery-pct": pct });
+      assert.equal(r.status, 200, "ค่าแบตผิดไม่ทำให้การถามสถานะล้ม");
+      assert.equal((await row()).batteryPct, 12, `pct=${pct}`);
+    }
+    await ask({ "x-battery-pct": "100", "x-battery-charging": "maybe" });
+    const d = await row();
+    assert.deepEqual([d.batteryPct, d.batteryCharging], [100, null]);
+    await ask({ "x-battery-pct": "0", "x-battery-charging": "1" });
+    assert.deepEqual([(await row()).batteryPct, (await row()).batteryCharging], [0, true]);
+  });
+});
+
 describe("หลังบ้าน", () => {
   const patch = (cookie: string, body: unknown) =>
     app.request(`/api/admin/app-installs/${reg.device_id}`, { method: "PATCH", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(body) });

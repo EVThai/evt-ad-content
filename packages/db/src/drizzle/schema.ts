@@ -400,7 +400,81 @@ export const appInstalls = pgTable("app_installs", {
   outOfService: boolean("out_of_service").notNull().default(false),
   /** เวลาที่สถานะให้บริการเปลี่ยนล่าสุด (ตามที่แอปรายงาน) */
   serviceChangedAt: ts("service_changed_at"),
+  // ─── แบตเตอรี่โทรศัพท์ (AD-168) — ค่าล่าสุดที่แอปส่งมากับ device/state ทุกนาที · ไม่เก็บประวัติ · ไม่มีพิกัด ───
+  /** 0–100 % */
+  batteryPct: smallint("battery_pct"),
+  /** กำลังชาร์จ (ต่อสายไฟในรถ) */
+  batteryCharging: boolean("battery_charging"),
+  batteryAt: ts("battery_at"),
+  // ─── อัปเดตแอป (AD-169) — แอปรายงานมากับ device/state ทุกนาที ───
+  /** versionCode ของแอปที่ติดตั้งอยู่ (แอปก่อน 1.0.5 ไม่ส่ง — ใช้ app_version แทน) */
+  appVersionCode: integer("app_version_code"),
+  /** เครื่องตั้งเป็น Device Owner = ติดตั้งเวอร์ชันใหม่เงียบได้เสมอ */
+  deviceOwner: boolean("device_owner"),
+  /** versionCode ที่ดาวน์โหลดและตรวจแล้ว รอติดตั้ง (รอคนขับกด) · null = ไม่มี */
+  updateReadyCode: integer("update_ready_code"),
+  /** ข้อความผิดพลาดล่าสุดตอนติดตั้ง · null = ไม่มี */
+  updateError: text("update_error"),
+  updateReportedAt: ts("update_reported_at"),
+  /** ผู้ดูแลกด "สั่งอัปเดตแอป" ล่าสุด — แอปเช็กเวอร์ชันทันทีเมื่อค่านี้ใหม่กว่าที่เคยทำ */
+  appUpdateAt: ts("app_update_at"),
+  /** บันทึกแบตลง app_battery_logs ล่าสุดเมื่อไร (AD-170) — บันทึกทุก BATTERY_LOG_EVERY_MIN นาที ไม่ใช่ทุกครั้งที่ถาม */
+  batteryLoggedAt: ts("battery_logged_at"),
 });
+
+/**
+ * ประวัติแบตเตอรี่โทรศัพท์ (AD-170) — ทุก ~5 นาทีขณะเปิดแอป เก็บ 30 วัน · ใช้ดูแนวโน้มและหาวิธีประหยัดแบต
+ * ข้อมูลของเครื่อง ไม่ใช่ข้อมูลส่วนบุคคล · ไม่มีพิกัด · ลบเครื่องออกจากรายการ = ประวัติแบตหายด้วย (ไม่ใช่ข้อมูลออกบิล)
+ */
+export const appBatteryLogs = pgTable(
+  "app_battery_logs",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    appInstallId: uuid("app_install_id")
+      .notNull()
+      .references(() => appInstalls.id, { onDelete: "cascade" }),
+    at: ts("at").notNull(),
+    pct: smallint("pct").notNull(),
+    charging: boolean("charging"),
+    /** แหล่งไฟ: ac (ที่ชาร์จ) · usb (พอร์ตในรถ/คอมพิวเตอร์) · wireless · none */
+    plugged: text("plugged"),
+    /** อุณหภูมิแบต (°C) */
+    tempC: real("temp_c"),
+    /** เปิดเส้นทางอยู่ (จอนำทาง + โฆษณา) */
+    onRoute: boolean("on_route"),
+    /** ต่อ USB HDMI dongle ส่งภาพขึ้นทีวีอยู่ */
+    dongle: boolean("dongle"),
+  },
+  (t) => [index("app_battery_logs_install_at_idx").on(t.appInstallId, t.at), index("app_battery_logs_at_idx").on(t.at)],
+);
+
+/** สรุปแบตรายวันต่อเครื่อง (วันตามเวลาไทย, AD-170) — เก็บถาวร · งาน rollup-plays สรุปใหม่ 2 วันล่าสุดทุกชั่วโมง */
+export const appBatteryDaily = pgTable(
+  "app_battery_daily",
+  {
+    day: date("day").notNull(),
+    appInstallId: uuid("app_install_id")
+      .notNull()
+      .references(() => appInstalls.id, { onDelete: "cascade" }),
+    samples: integer("samples").notNull(),
+    minPct: smallint("min_pct").notNull(),
+    maxPct: smallint("max_pct").notNull(),
+    avgPct: real("avg_pct").notNull(),
+    /** แบตลดเฉลี่ย %/ชม. ช่วงไม่เสียบไฟ (null = ไม่มีช่วงไม่เสียบไฟพอคำนวณ) */
+    drainPctPerHour: real("drain_pct_per_hour"),
+    /** ช่วงเปิดเส้นทาง / ต่อ dongle แยก เพื่อดูว่าอะไรกินแบต */
+    drainOnRoutePctPerHour: real("drain_on_route_pct_per_hour"),
+    drainDonglePctPerHour: real("drain_dongle_pct_per_hour"),
+    unpluggedMinutes: integer("unplugged_minutes").notNull(),
+    chargingMinutes: integer("charging_minutes").notNull(),
+    /** เสียบไฟอยู่แต่แบตยังลด (ไฟจากรถไม่พอ) */
+    chargingDrainMinutes: integer("charging_drain_minutes").notNull(),
+    /** จำนวนครั้งที่ลดลงต่ำกว่า 20% */
+    lowEvents: integer("low_events").notNull(),
+    maxTempC: real("max_temp_c"),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.appInstallId] })],
+);
 
 export const devices = pgTable(
   "devices",
@@ -526,6 +600,55 @@ export const playDaily = pgTable(
     totalMs: bigint("total_ms", { mode: "number" }).notNull(),
   },
   (t) => [primaryKey({ columns: [t.day, t.deviceId, t.creativeId] })],
+);
+
+/**
+ * Proof-of-play ของแอป StationAnnouncer (AD-163) — ผูกกับ install_id (UUID ที่แอปสุ่มตอนติดตั้ง) ไม่ใช่ FK ไป app_installs
+ * เพราะลบเครื่องออกจากรายการแล้วยอดเล่นที่ใช้ออกบิลต้องยังอยู่ · แอปที่ลงทะเบียนกลับมาใช้ install_id เดิม
+ * project_code = โครงการที่แอปเปิดอยู่ตอนเล่น (คนขับเปลี่ยนโครงการได้) · ไม่มีพิกัด/ข้อมูลผู้โดยสาร
+ */
+export const appPlayLogs = pgTable(
+  "app_play_logs",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    installId: text("install_id").notNull(),
+    clientLogId: text("client_log_id").notNull(),
+    creativeId: uuid("creative_id")
+      .notNull()
+      .references(() => creatives.id),
+    projectCode: text("project_code")
+      .notNull()
+      .references(() => projectRefs.projectCode),
+    /** เส้นทางที่เปิดอยู่ตอนเล่น (ถ้ารู้) */
+    routeId: integer("route_id"),
+    startedAt: ts("started_at").notNull(),
+    playedMs: integer("played_ms").notNull(),
+    completed: boolean("completed").notNull(),
+    receivedAt: ts("received_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("app_play_logs_dedupe_idx").on(t.installId, t.clientLogId),
+    index("app_play_logs_started_idx").on(t.startedAt),
+  ],
+);
+
+/** สรุปรายวันของแอป (วันตามเวลาไทย) — รายงานรวมกับ play_daily */
+export const appPlayDaily = pgTable(
+  "app_play_daily",
+  {
+    day: date("day").notNull(),
+    installId: text("install_id").notNull(),
+    creativeId: uuid("creative_id")
+      .notNull()
+      .references(() => creatives.id),
+    projectCode: text("project_code")
+      .notNull()
+      .references(() => projectRefs.projectCode),
+    plays: integer("plays").notNull(),
+    completedPlays: integer("completed_plays").notNull(),
+    totalMs: bigint("total_ms", { mode: "number" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.installId, t.creativeId, t.projectCode] }), index("app_play_daily_install_idx").on(t.installId)],
 );
 
 // ─── audit ────────────────────────────────────────────────────────────────
