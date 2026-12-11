@@ -1,25 +1,28 @@
-// วิเคราะห์แบตเตอรี่โทรศัพท์ในรถ (AD-170) — จากสรุปรายวัน · เลือกช่วง 1/7/30 วัน (ลิงก์ ?battery=) · ข้อสังเกตอัตโนมัติ · CSV รายวัน
+// วิเคราะห์แบตเตอรี่โทรศัพท์ในรถ (AD-170) — เมนูย่อยของอุปกรณ์ /devices/battery (AD-172) · จากสรุปรายวัน · เลือกช่วง 1/7/30 วัน (ลิงก์ ?days=) · ข้อสังเกตอัตโนมัติ · CSV รายวัน
 import Link from "next/link";
 import { BATTERY_LOG_EVERY_MIN, BATTERY_PERIODS, HOT_TEMP_C, type BatteryDeviceRow, type BatteryInsight } from "@/server/battery";
+import { BatteryChartButton } from "./battery-chart";
 
 const hours = (min: number) => (min / 60).toLocaleString("th-TH", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const rate = (v: number | null) => (v === null ? "—" : v.toLocaleString("th-TH", { minimumFractionDigits: 1, maximumFractionDigits: 1 }));
 const th = "px-3 py-2 text-right font-medium";
 const td = "px-3 py-2 text-right tabular-nums";
 
-export function BatteryAnalysis({ days, rows, insights }: { days: number; rows: BatteryDeviceRow[]; insights: BatteryInsight[] }) {
+/** children = ส่วนเจาะลึก (เครื่องที่ควรตรวจ · อะไรทำให้แบตลด) แสดงระหว่างข้อสังเกตกับตารางต่อเครื่อง */
+export function BatteryAnalysis({ days, rows, insights, children }: { days: number; rows: BatteryDeviceRow[]; insights: BatteryInsight[]; children?: React.ReactNode }) {
   return (
-    <section className="mt-6 rounded-2xl border border-gray-100 bg-white p-5 text-sm shadow-sm" aria-labelledby="battery-title">
+    <>
+    <section className="mt-4 rounded-2xl border border-gray-100 bg-white p-5 text-sm shadow-sm" aria-labelledby="battery-title">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="battery-title" className="font-medium">
-          วิเคราะห์แบตเตอรี่
+          ภาพรวม
         </h2>
         <div className="flex items-center gap-2">
           <nav aria-label="ช่วงวิเคราะห์แบต" className="flex overflow-hidden rounded-xl border border-gray-300">
             {BATTERY_PERIODS.map((d) => (
               <Link
                 key={d}
-                href={`/devices?battery=${d}#battery-title`}
+                href={`/devices/battery?days=${d}`}
                 scroll={false}
                 aria-current={d === days ? "page" : undefined}
                 className={`px-3 py-1 ${d === days ? "bg-brand text-white" : "hover:bg-gray-50"}`}
@@ -52,6 +55,16 @@ export function BatteryAnalysis({ days, rows, insights }: { days: number; rows: 
               ))}
             </ul>
           )}
+        </>
+      )}
+    </section>
+    {rows.length > 0 && children}
+    {rows.length > 0 && (
+      <section className="mt-4 rounded-2xl border border-gray-100 bg-white p-5 text-sm shadow-sm" aria-labelledby="battery-table-title">
+          <h2 id="battery-table-title" className="font-medium">
+            ตารางต่อเครื่อง
+          </h2>
+          <p className="mt-1 text-gray-500">กดชื่อเครื่องเพื่อดูกราฟ</p>
           <div className="mt-3 overflow-x-auto rounded-xl border border-gray-100">
             <table className="w-full min-w-[980px] text-left" aria-label="แบตเตอรี่ต่อเครื่อง">
               <thead className="border-b border-gray-200 bg-gray-50 text-xs text-gray-600">
@@ -59,7 +72,7 @@ export function BatteryAnalysis({ days, rows, insights }: { days: number; rows: 
                   <th className="px-3 py-2 font-medium">เครื่อง</th>
                   <th className={th}>แบตลด ไม่เสียบไฟ (%/ชม.)</th>
                   <th className={th}>ตอนเปิดเส้นทาง</th>
-                  <th className={th}>ตอนต่อ dongle</th>
+                  <th className={th}>ตอนต่อจอ</th>
                   <th className={th}>ไม่เสียบไฟ / เสียบไฟ (ชม.)</th>
                   <th className={th}>เสียบไฟแต่แบตลด (นาที)</th>
                   <th className={th}>ต่ำสุด (%)</th>
@@ -71,7 +84,7 @@ export function BatteryAnalysis({ days, rows, insights }: { days: number; rows: 
                 {rows.map((r) => (
                   <tr key={r.id} className="border-b border-gray-100 last:border-0">
                     <td className="px-3 py-2">
-                      <div className="font-medium">{r.name}</div>
+                      <BatteryChartButton device={r} name={r.name} className="font-medium" />
                       <div className="text-xs text-gray-500">
                         แอป {r.appVersion ?? "?"} · {r.days} วัน
                       </div>
@@ -91,8 +104,8 @@ export function BatteryAnalysis({ days, rows, insights }: { days: number; rows: 
               </tbody>
             </table>
           </div>
-        </>
-      )}
-    </section>
+      </section>
+    )}
+    </>
   );
 }

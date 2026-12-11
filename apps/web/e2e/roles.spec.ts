@@ -40,6 +40,8 @@ for (const role of Object.keys(SEES) as E2eRole[]) {
         const res = await page.goto(HREF[m]);
         expect(res?.status(), m).toBe(404);
       }
+      // เมนูย่อยใช้สิทธิ์ของเมนูหลัก (AD-172)
+      if (!SEES[role].includes("อุปกรณ์")) expect((await page.goto("/devices/battery"))?.status(), "วิเคราะห์แบตเตอรี่").toBe(404);
     });
   });
 }

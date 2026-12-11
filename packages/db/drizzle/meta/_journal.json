@@ -162,6 +162,13 @@
       "when": 1796728099192,
       "tag": "0022_battery_logs",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796980529509,
+      "tag": "0023_battery_log_route_version",
+      "breakpoints": true
     }
   ]
 }
