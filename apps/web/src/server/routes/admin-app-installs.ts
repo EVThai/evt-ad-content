@@ -8,7 +8,7 @@ import { APP_SILENT_HOURS } from "@evt/ad-shared";
 import { audit, diffChanges } from "../audit";
 import { canAccessProject, requireAdmin, type AdminEnv, type SessionUser } from "../auth";
 import { isOutdated } from "../app-version";
-import { BATTERY_PERIODS, batteryAnalysis, batteryDailyCsv, batteryInsights } from "../battery";
+import { BATTERY_PERIODS, batteryAnalysis, batteryDailyCsv, batteryHistory, batteryInsights } from "../battery";
 
 /** ช่วงวิเคราะห์แบต 1 / 7 / 30 วัน — ค่าอื่น = 7 */
 export const batteryDays = (v: string | undefined) => ((BATTERY_PERIODS as readonly number[]).includes(Number(v)) ? Number(v) : 7);
@@ -132,6 +132,14 @@ export const adminAppInstallRoutes = new Hono<AdminEnv>()
     c.header("Content-Disposition", `attachment; filename="battery-${days}d.csv"`);
     c.header("Cache-Control", "no-store");
     return c.body(csv);
+  })
+
+  // กราฟแบตของเครื่องเดียว (กดรูปแบตในหน้าอุปกรณ์) — ?days=1|7|30 (ค่าอื่น = 1)
+  .get("/:id/battery-history", async (c) => {
+    const cur = await findVisible(c.get("user"), c.req.param("id"));
+    if (!cur) return c.json({ error: "not_found" }, 404);
+    const d = Number(c.req.query("days"));
+    return c.json(await batteryHistory(cur.id, (BATTERY_PERIODS as readonly number[]).includes(d) ? d : 1));
   })
 
   // สั่งอัพเดตโฆษณาทุกเครื่องที่เห็น (เลือกโครงการได้ ?project=) — เครื่องทำภายใน ~1 นาทีตอนแอปเปิดอยู่

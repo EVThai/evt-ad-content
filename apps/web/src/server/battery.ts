@@ -232,3 +232,38 @@ export async function batteryDailyCsv(u: SessionUser, days: number, db: Db = get
   const rows = (res as unknown as { rows: Record<string, unknown>[] }).rows.map((r) => Object.values(r));
   return `﻿${[header, ...rows].map((l) => l.map(cell).join(",")).join("\r\n")}\r\n`;
 }
+
+/** จุดหนึ่งบนกราฟแบตของเครื่อง — at = ISO · power = เสียบไฟ/ชาร์จอยู่ (null = ไม่ทราบ) */
+export type BatteryPoint = { at: string; pct: number; power: boolean | null; tempC: number | null; onRoute: boolean | null };
+
+/**
+ * ประวัติแบตของเครื่องเดียวย้อนหลัง N วัน (1 / 7 / 30) สำหรับกราฟ — 1 วันใช้จุดดิบ (~5 นาที)
+ * 7 วันเฉลี่ยทุก 15 นาที · 30 วันทุก 1 ชั่วโมง ให้จุดไม่เกิน ~720 · power = ช่วงนั้นเสียบไฟเกินครึ่ง
+ * gapMin = ช่องว่างที่ยาวกว่านี้ให้กราฟเว้นเส้น (แอปปิด/ไม่มีเน็ต)
+ */
+export async function batteryHistory(appInstallId: string, days: number, db: Db = getDb()) {
+  const bucketMin = days <= 1 ? 0 : days <= 7 ? 15 : 60;
+  const power = sql.raw(`coalesce(plugged <> 'none', charging)`);
+  const since = sql`now() - make_interval(days => ${days}::int)`;
+  const res = bucketMin
+    ? await db.execute(sql`
+        select date_bin(make_interval(mins => ${bucketMin}::int), at, timestamptz '2000-01-01') as at,
+               round(avg(pct))::int as pct,
+               case when count(${power}) = 0 then null else avg(case when ${power} then 1 else 0 end) >= 0.5 end as power,
+               max(temp_c) as temp_c, bool_or(on_route) as on_route
+        from app_battery_logs where app_install_id = ${appInstallId} and at >= ${since}
+        group by 1 order by 1`)
+    : await db.execute(sql`
+        select at, pct, ${power} as power, temp_c, on_route
+        from app_battery_logs where app_install_id = ${appInstallId} and at >= ${since}
+        order by at`);
+  type Raw = { at: Date | string; pct: number; power: boolean | null; temp_c: number | null; on_route: boolean | null };
+  const points: BatteryPoint[] = (res as unknown as { rows: Raw[] }).rows.map((r) => ({
+    at: new Date(r.at).toISOString(),
+    pct: Number(r.pct),
+    power: r.power,
+    tempC: r.temp_c === null ? null : Math.round(Number(r.temp_c) * 10) / 10,
+    onRoute: r.on_route,
+  }));
+  return { days, bucketMin, gapMin: Math.max(MAX_GAP_MIN, bucketMin * 2), points };
+}

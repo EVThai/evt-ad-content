@@ -375,7 +375,7 @@ export const stationRoutes = new Hono()
     return c.json({ accepted: values.length, rejected });
   })
 
-  // แอปถามทุก 1 นาที: ส่งโครงการ/เส้นทางที่เปิดอยู่มา (x-project-code, x-route-id) ได้คำสั่งกลับไป
+  // แอปถามทุก 3 นาที (StationAnnouncer LINK_POLL_MS): ส่งโครงการ/เส้นทางที่เปิดอยู่มา (x-project-code, x-route-id) ได้คำสั่งกลับไป
   .get("/device/state", async (c) => {
     const key = c.req.header("x-device-key");
     if (!key || key.length < 20) return c.json(unauthorized, 401);

@@ -8,6 +8,7 @@ import { APP_SILENT_HOURS } from "@evt/ad-shared";
 import type { AppInstallItem } from "@/server/routes/admin-app-installs";
 import { isOutdated, type LatestRelease } from "@/server/app-version";
 import { SearchSelect } from "../search-select";
+import { BatteryChartDialog } from "./battery-chart";
 
 type ProjectOption = { code: string; name: string };
 type RouteOption = { id: number; projectCode: string; name: string };
@@ -450,26 +451,34 @@ export const BATTERY_LOW_PCT = 20;
 export const batteryLow = (i: AppInstallItem) => !i.disabled && i.batteryPct !== null && i.batteryPct < BATTERY_LOW_PCT && i.batteryCharging !== true;
 
 /** แบตเตอรี่โทรศัพท์ล่าสุด (AD-168): แถบ + % + ⚡ ถ้ากำลังชาร์จ · ต่ำและไม่ชาร์จ = แดง · แอปเก่าที่ยังไม่ส่ง = ไม่แสดง */
-function Battery({ install: i }: { install: AppInstallItem }) {
+function Battery({ install: i, onOpen }: { install: AppInstallItem; onOpen: () => void }) {
   if (i.batteryPct === null) return null;
   const low = batteryLow(i);
   const fill = low ? "bg-red-500" : i.batteryPct < 50 ? "bg-amber-400" : "bg-emerald-500";
   const label = `แบตเตอรี่ ${i.batteryPct}%${i.batteryCharging ? " กำลังชาร์จ" : ""}${low ? " (ต่ำ)" : ""}`;
+  // กดเพื่อดูกราฟการใช้แบต
   return (
-    <div
-      className={`mt-1 flex items-center gap-1.5 text-xs ${low ? "font-medium text-red-700" : "text-gray-600"}`}
-      data-testid="battery"
-      aria-label={label}
-      title={i.batteryAt ? `${label} · ณ ${fmt(i.batteryAt)}` : label}
+    <button
+      type="button"
+      aria-haspopup="dialog"
+      onClick={onOpen}
+      title={`${i.batteryAt ? `${label} · ณ ${fmt(i.batteryAt)}` : label} · กดเพื่อดูกราฟ`}
+      className="-mx-1 mt-0.5 block rounded-md px-1 py-0.5 hover:bg-gray-100 focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
     >
-      <span aria-hidden className="relative inline-block h-2.5 w-6 rounded-[3px] border border-gray-400 p-px">
-        <span className={`block h-full rounded-[1px] ${fill}`} style={{ width: `${Math.max(i.batteryPct, 4)}%` }} />
-        <span className="absolute top-1/2 -right-[3px] h-1 w-[2px] -translate-y-1/2 rounded-r-sm bg-gray-400" />
+      <span
+        className={`flex items-center gap-1.5 text-xs ${low ? "font-medium text-red-700" : "text-gray-600"}`}
+        data-testid="battery"
+        aria-label={label}
+      >
+        <span aria-hidden className="relative inline-block h-2.5 w-6 rounded-[3px] border border-gray-400 p-px">
+          <span className={`block h-full rounded-[1px] ${fill}`} style={{ width: `${Math.max(i.batteryPct, 4)}%` }} />
+          <span className="absolute top-1/2 -right-[3px] h-1 w-[2px] -translate-y-1/2 rounded-r-sm bg-gray-400" />
+        </span>
+        <span aria-hidden>
+          {i.batteryPct}%{i.batteryCharging ? " ⚡" : ""}
+        </span>
       </span>
-      <span aria-hidden>
-        {i.batteryPct}%{i.batteryCharging ? " ⚡" : ""}
-      </span>
-    </div>
+    </button>
   );
 }
 
@@ -491,6 +500,7 @@ function InstallRow({
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [chart, setChart] = useState(false);
   const base = `/api/admin/app-installs/${i.id}`;
 
   async function run(method: string, url: string, body?: unknown) {
@@ -570,7 +580,8 @@ function InstallRow({
           <span className={`inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${status.tone}`}>{status.text}</span>
           {i.outOfService && i.serviceChangedAt && !i.disabled && <div className="mt-1 text-xs text-red-700">ตั้งแต่ {fmt(i.serviceChangedAt)}</div>}
           <div className={`mt-1 text-xs ${i.silent && !i.disabled ? "text-amber-700" : "text-gray-500"}`}>ล่าสุด {fmt(i.lastSeenAt)}</div>
-          <Battery install={i} />
+          <Battery install={i} onOpen={() => setChart(true)} />
+          {chart && <BatteryChartDialog install={i} name={i.label ?? i.plateNumber ?? i.model ?? "เครื่อง"} onClose={() => setChart(false)} />}
           <div className="mt-1 text-xs text-gray-600" title={i.projectName ?? undefined}>
             {i.projectCode ?? "—"}
             {i.currentRouteId != null && ` · ${routeName.get(i.currentRouteId) ?? `เส้นทาง ${i.currentRouteId}`}`} · โฆษณา {i.lastAdCount ?? 0}

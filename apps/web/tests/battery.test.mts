@@ -121,6 +121,22 @@ describe("สรุปรายวัน + วิเคราะห์", () => {
     assert.match(a.detail, /ประวัติแบตเตอรี่รายวัน 7 วัน · 1 แถว/);
   });
 
+  test("กราฟแบตของเครื่อง: 24 ชม. = จุดดิบ · 7 วัน = เฉลี่ยทุก 15 นาที · เสียบไฟ · ช่วงอื่น = 24 ชม. · โครงการอื่น = 404", async () => {
+    const iso = (min: number) => at(min).toISOString();
+    const raw = await get(`/${reg.device_id}/battery-history?days=1`);
+    assert.deepEqual([raw.days, raw.bucketMin, raw.gapMin], [1, 0, 15]);
+    const p0 = raw.points.find((p: { at: string }) => p.at === iso(0));
+    assert.deepEqual(p0, { at: iso(0), pct: 100, power: false, tempC: 40, onRoute: true });
+    assert.equal(raw.points.find((p: { at: string }) => p.at === iso(125)).power, true, "เสียบ USB");
+    const week = await get(`/${reg.device_id}/battery-history?days=7`);
+    assert.deepEqual([week.days, week.bucketMin, week.gapMin], [7, 15, 30]);
+    // 06:00–06:14 = 100, 99, 98 → 99
+    assert.deepEqual(week.points.find((p: { at: string }) => p.at === iso(0)), { at: iso(0), pct: 99, power: false, tempC: 40, onRoute: true });
+    assert.equal((await get(`/${reg.device_id}/battery-history?days=99`)).days, 1);
+    const res = await app.request(`/api/admin/app-installs/${reg.device_id}/battery-history`, { headers: { cookie: C.pa } });
+    assert.equal(res.status, 404);
+  });
+
   test("purge ลบประวัติดิบเกิน 30 วัน · สรุปรายวันยังอยู่ · ลบเครื่อง = ประวัติแบตหายด้วย", async () => {
     await db.insert(s.appBatteryLogs).values({ ...base, at: new Date(Date.now() - 31 * 86400e3), pct: 50 });
     const r = await purge();
