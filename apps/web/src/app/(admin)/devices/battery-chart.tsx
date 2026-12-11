@@ -1,6 +1,6 @@
 "use client";
 
-// กราฟแบตของเครื่องเดียว — เปิดจากการกดรูปแบตในตารางอุปกรณ์ · 1 / 7 / 30 วัน · แถบพื้นหลัง = ช่วงเสียบไฟ
+// กราฟแบตของเครื่องเดียว — เปิดจากการกดรูปแบตในตารางอุปกรณ์ · 1 / 7 / 30 วัน · สีเส้น = เสียบสายชาร์จ × ต่อจอ (dongle)
 // ชี้ที่กราฟเพื่อดูค่า ณ เวลานั้น · มีตารางให้ดูแทนกราฟ · หน่วย % / °C · เวลาไทย
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AppInstallItem } from "@/server/routes/admin-app-installs";
@@ -16,12 +16,19 @@ const PERIODS = [
 
 const LOW_PCT = 20;
 
-/** สีเส้นตามการเสียบสายชาร์จ: เสียบ = เขียว · ไม่เสียบ = ส้ม · แอปไม่ได้บอก = เทา */
-type PowerState = "on" | "off" | "unknown";
-const powerState = (p: boolean | null): PowerState => (p === null ? "unknown" : p ? "on" : "off");
+/**
+ * สีเส้นตามการเสียบสายชาร์จและ dongle (สีผ่านตัวตรวจตาบอดสีแล้ว):
+ * เสียบสาย + dongle = ฟ้า · เสียบสาย ไม่มี dongle = เขียว · ไม่เสียบ + dongle = ส้ม · ไม่เสียบ ไม่มี dongle = เหลือง · แอปไม่ได้บอก = เทา
+ */
+type PowerState = "plugDongle" | "plug" | "dongle" | "none" | "unknown";
+const STATE_ORDER: PowerState[] = ["plugDongle", "plug", "dongle", "none", "unknown"];
+const powerState = (p: BatteryPoint): PowerState =>
+  p.power === null || p.dongle === null ? "unknown" : p.power ? (p.dongle ? "plugDongle" : "plug") : p.dongle ? "dongle" : "none";
 const POWER: Record<PowerState, { label: string; stroke: string; fill: string; bg: string }> = {
-  on: { label: "เสียบสายชาร์จ", stroke: "stroke-emerald-600", fill: "fill-emerald-600", bg: "bg-emerald-600" },
-  off: { label: "ไม่เสียบสาย", stroke: "stroke-orange-500", fill: "fill-orange-500", bg: "bg-orange-500" },
+  plugDongle: { label: "เสียบสาย + ต่อจอ", stroke: "stroke-[#2563eb]", fill: "fill-[#2563eb]", bg: "bg-[#2563eb]" },
+  plug: { label: "เสียบสาย ไม่ต่อจอ", stroke: "stroke-[#059669]", fill: "fill-[#059669]", bg: "bg-[#059669]" },
+  dongle: { label: "ไม่เสียบสาย + ต่อจอ", stroke: "stroke-[#d9480f]", fill: "fill-[#d9480f]", bg: "bg-[#d9480f]" },
+  none: { label: "ไม่เสียบสาย ไม่ต่อจอ", stroke: "stroke-[#e0a800]", fill: "fill-[#e0a800]", bg: "bg-[#e0a800]" },
   unknown: { label: "ไม่ทราบ", stroke: "stroke-gray-400", fill: "fill-gray-400", bg: "bg-gray-400" },
 };
 const H = 240;
@@ -146,12 +153,12 @@ function Chart({ history: h }: { history: History }) {
   const y = (pct: number) => PAD.t + (1 - pct / 100) * PH;
   const gap = h.gapMin * 60_000;
 
-  // เส้นแบตเปลี่ยนสีตามการเสียบสาย: ช่วงจากจุดก่อนหน้าถึงจุดนี้ใช้สถานะของจุดนี้ · เว้นเส้นตรงที่ไม่มีข้อมูลนานกว่า gapMin
+  // เส้นแบตเปลี่ยนสีตามการเสียบสายและ dongle: ช่วงจากจุดก่อนหน้าถึงจุดนี้ใช้สถานะของจุดนี้ · เว้นเส้นตรงที่ไม่มีข้อมูลนานกว่า gapMin
   const pt = (k: number) => `${x(t[k]).toFixed(1)},${y(pts[k].pct).toFixed(1)}`;
   const segs: { state: PowerState; d: string }[] = [];
   for (let k = 1; k < pts.length; k++) {
     if (t[k] - t[k - 1] > gap) continue;
-    const state = powerState(pts[k].power);
+    const state = powerState(pts[k]);
     const last = segs[segs.length - 1];
     if (last && last.state === state && last.d.endsWith(pt(k - 1))) last.d += `L${pt(k)}`;
     else segs.push({ state, d: `M${pt(k - 1)}L${pt(k)}` });
@@ -189,17 +196,11 @@ function Chart({ history: h }: { history: History }) {
       </dl>
 
       <div className="flex flex-wrap items-center gap-4 text-xs text-gray-600" aria-hidden>
-        <span className="flex items-center gap-1.5">
-          <span className={`inline-block h-[3px] w-4 rounded ${POWER.on.bg}`} /> {POWER.on.label}
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span className={`inline-block h-[3px] w-4 rounded ${POWER.off.bg}`} /> {POWER.off.label}
-        </span>
-        {segs.some((s) => s.state === "unknown") && (
-          <span className="flex items-center gap-1.5">
-            <span className={`inline-block h-[3px] w-4 rounded ${POWER.unknown.bg}`} /> {POWER.unknown.label}
+        {STATE_ORDER.filter((st) => st !== "unknown" || segs.some((g) => g.state === "unknown")).map((st) => (
+          <span key={st} className="flex items-center gap-1.5">
+            <span className={`inline-block h-[3px] w-4 rounded ${POWER[st].bg}`} /> {POWER[st].label}
           </span>
-        )}
+        ))}
         <span className="flex items-center gap-1.5">
           <span className="inline-block w-4 border-t-[1.5px] border-dashed border-gray-500" /> แบตต่ำ ({LOW_PCT}%)
         </span>
@@ -239,12 +240,12 @@ function Chart({ history: h }: { history: History }) {
             <path key={k} d={s.d} fill="none" className={POWER[s.state].stroke} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" data-power={s.state} />
           ))}
           {lone.map((k) => (
-            <circle key={k} cx={x(t[k])} cy={y(pts[k].pct)} r={2} className={POWER[powerState(pts[k].power)].fill} />
+            <circle key={k} cx={x(t[k])} cy={y(pts[k].pct)} r={2} className={POWER[powerState(pts[k])].fill} />
           ))}
           {hp && (
             <g pointerEvents="none">
               <line x1={hx} x2={hx} y1={PAD.t} y2={PAD.t + PH} className="stroke-gray-400" strokeWidth={1} />
-              <circle cx={hx} cy={y(hp.pct)} r={4.5} className={`${POWER[powerState(hp.power)].fill} stroke-white`} strokeWidth={2} />
+              <circle cx={hx} cy={y(hp.pct)} r={4.5} className={`${POWER[powerState(hp)].fill} stroke-white`} strokeWidth={2} />
             </g>
           )}
         </svg>
@@ -257,8 +258,8 @@ function Chart({ history: h }: { history: History }) {
             <div className="text-gray-500">{fmtFull(t[hover])}</div>
             <div className="mt-0.5 text-sm font-medium text-gray-900">{hp.pct}%</div>
             <div className="flex items-center gap-1.5 text-gray-600">
-              <span className={`inline-block h-2 w-2 rounded-full ${POWER[powerState(hp.power)].bg}`} />
-              {POWER[powerState(hp.power)].label}
+              <span className={`inline-block h-2 w-2 rounded-full ${POWER[powerState(hp)].bg}`} />
+              {POWER[powerState(hp)].label}
             </div>
             {hp.tempC !== null && <div className="text-gray-600">{hp.tempC.toFixed(1)} °C</div>}
             {hp.onRoute && <div className="text-gray-600">เปิดเส้นทางอยู่</div>}
@@ -276,6 +277,7 @@ function Chart({ history: h }: { history: History }) {
                 <th className="px-2 py-1 font-medium">เวลา</th>
                 <th className="px-2 py-1 text-right font-medium">แบต</th>
                 <th className="px-2 py-1 font-medium">เสียบไฟ</th>
+                <th className="px-2 py-1 font-medium">ต่อจอ</th>
                 <th className="px-2 py-1 text-right font-medium">°C</th>
               </tr>
             </thead>
@@ -288,6 +290,7 @@ function Chart({ history: h }: { history: History }) {
                     <td className="px-2 py-1 whitespace-nowrap">{fmtFull(ms)}</td>
                     <td className="px-2 py-1 text-right tabular-nums">{p.pct}%</td>
                     <td className="px-2 py-1">{p.power === null ? "—" : p.power ? "ใช่" : "ไม่"}</td>
+                    <td className="px-2 py-1">{p.dongle === null ? "—" : p.dongle ? "ต่อ" : "ไม่"}</td>
                     <td className="px-2 py-1 text-right tabular-nums">{p.tempC?.toFixed(1) ?? "—"}</td>
                   </tr>
                 ))}

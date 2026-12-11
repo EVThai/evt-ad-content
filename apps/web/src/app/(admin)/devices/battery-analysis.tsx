@@ -59,7 +59,7 @@ export function BatteryAnalysis({ days, rows, insights }: { days: number; rows: 
                   <th className="px-3 py-2 font-medium">เครื่อง</th>
                   <th className={th}>แบตลด ไม่เสียบไฟ (%/ชม.)</th>
                   <th className={th}>ตอนเปิดเส้นทาง</th>
-                  <th className={th}>ตอนต่อ dongle</th>
+                  <th className={th}>ตอนต่อจอ</th>
                   <th className={th}>ไม่เสียบไฟ / เสียบไฟ (ชม.)</th>
                   <th className={th}>เสียบไฟแต่แบตลด (นาที)</th>
                   <th className={th}>ต่ำสุด (%)</th>

@@ -183,7 +183,7 @@ export function batteryInsights(rows: BatteryDeviceRow[]): BatteryInsight[] {
     const d = both.reduce((a, r) => a + r.drainDonglePctPerHour!, 0) / both.length;
     const n = both.reduce((a, r) => a + r.drainOnRoutePctPerHour!, 0) / both.length;
     if (n > 0 && d >= n * 1.3)
-      out.push({ tone: "info", text: `ช่วงต่อ dongle ส่งภาพขึ้นทีวี แบตลดเฉลี่ย ${d.toFixed(1)} %/ชม. เทียบกับทั้งหมดที่เปิดเส้นทาง ${n.toFixed(1)} %/ชม. — ควรเสียบไฟทุกครั้งที่ต่อ dongle` });
+      out.push({ tone: "info", text: `ช่วงต่อจอ (ส่งภาพขึ้นทีวี) แบตลดเฉลี่ย ${d.toFixed(1)} %/ชม. เทียบกับทั้งหมดที่เปิดเส้นทาง ${n.toFixed(1)} %/ชม. — ควรเสียบไฟทุกครั้งที่ต่อจอ` });
   }
   const unpluggedMost = rows.filter((r) => r.unpluggedMinutes > 60 && r.unpluggedMinutes > r.chargingMinutes);
   if (unpluggedMost.length) out.push({ tone: "info", text: `ใช้งานโดยไม่เสียบไฟเกินครึ่งของเวลา ${unpluggedMost.length} เครื่อง (${list(unpluggedMost)})` });
@@ -222,7 +222,7 @@ export async function batteryDailyCsv(u: SessionUser, days: number, db: Db = get
     "แบตเฉลี่ย (%)",
     "แบตลดตอนไม่เสียบไฟ (%/ชม.)",
     "แบตลดตอนเปิดเส้นทาง (%/ชม.)",
-    "แบตลดตอนต่อ dongle (%/ชม.)",
+    "แบตลดตอนต่อจอ (%/ชม.)",
     "ไม่เสียบไฟ (นาที)",
     "เสียบไฟ (นาที)",
     "เสียบไฟแต่แบตลด (นาที)",
@@ -233,12 +233,12 @@ export async function batteryDailyCsv(u: SessionUser, days: number, db: Db = get
   return `﻿${[header, ...rows].map((l) => l.map(cell).join(",")).join("\r\n")}\r\n`;
 }
 
-/** จุดหนึ่งบนกราฟแบตของเครื่อง — at = ISO · power = เสียบไฟ/ชาร์จอยู่ (null = ไม่ทราบ) */
-export type BatteryPoint = { at: string; pct: number; power: boolean | null; tempC: number | null; onRoute: boolean | null };
+/** จุดหนึ่งบนกราฟแบตของเครื่อง — at = ISO · power = เสียบไฟ/ชาร์จอยู่ · dongle = ต่อ dongle อยู่ (null = ไม่ทราบ) */
+export type BatteryPoint = { at: string; pct: number; power: boolean | null; dongle: boolean | null; tempC: number | null; onRoute: boolean | null };
 
 /**
  * ประวัติแบตของเครื่องเดียวย้อนหลัง N วัน (1 / 7 / 30) สำหรับกราฟ — 1 วันใช้จุดดิบ (~5 นาที)
- * 7 วันเฉลี่ยทุก 15 นาที · 30 วันทุก 1 ชั่วโมง ให้จุดไม่เกิน ~720 · power = ช่วงนั้นเสียบไฟเกินครึ่ง
+ * 7 วันเฉลี่ยทุก 15 นาที · 30 วันทุก 1 ชั่วโมง ให้จุดไม่เกิน ~720 · power / dongle = ช่วงนั้นเป็นจริงเกินครึ่ง
  * gapMin = ช่องว่างที่ยาวกว่านี้ให้กราฟเว้นเส้น (แอปปิด/ไม่มีเน็ต)
  */
 export async function batteryHistory(appInstallId: string, days: number, db: Db = getDb()) {
@@ -250,18 +250,20 @@ export async function batteryHistory(appInstallId: string, days: number, db: Db 
         select date_bin(make_interval(mins => ${bucketMin}::int), at, timestamptz '2000-01-01') as at,
                round(avg(pct))::int as pct,
                case when count(${power}) = 0 then null else avg(case when ${power} then 1 else 0 end) >= 0.5 end as power,
+               case when count(dongle) = 0 then null else avg(case when dongle then 1 else 0 end) >= 0.5 end as dongle,
                max(temp_c) as temp_c, bool_or(on_route) as on_route
         from app_battery_logs where app_install_id = ${appInstallId} and at >= ${since}
         group by 1 order by 1`)
     : await db.execute(sql`
-        select at, pct, ${power} as power, temp_c, on_route
+        select at, pct, ${power} as power, dongle, temp_c, on_route
         from app_battery_logs where app_install_id = ${appInstallId} and at >= ${since}
         order by at`);
-  type Raw = { at: Date | string; pct: number; power: boolean | null; temp_c: number | null; on_route: boolean | null };
+  type Raw = { at: Date | string; pct: number; power: boolean | null; dongle: boolean | null; temp_c: number | null; on_route: boolean | null };
   const points: BatteryPoint[] = (res as unknown as { rows: Raw[] }).rows.map((r) => ({
     at: new Date(r.at).toISOString(),
     pct: Number(r.pct),
     power: r.power,
+    dongle: r.dongle,
     tempC: r.temp_c === null ? null : Math.round(Number(r.temp_c) * 10) / 10,
     onRoute: r.on_route,
   }));

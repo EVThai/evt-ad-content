@@ -104,7 +104,7 @@ describe("สรุปรายวัน + วิเคราะห์", () => {
     assert.deepEqual([x.drainPctPerHour, x.drainOnRoutePctPerHour, x.drainDonglePctPerHour, x.chargingDrainMinutes, x.lowEvents, x.maxTempC, x.minPct], [20.4, 18, 24, 60, 1, 47, 15]);
     const text = r.insights.map((i: { text: string }) => i.text).join("\n");
     assert.match(text, /เสียบไฟอยู่แต่แบตยังลด 1 เครื่อง \(รถ 3\)/);
-    assert.match(text, /ต่อ dongle .* 24\.0 %\/ชม\. เทียบกับ.* 18\.0 %\/ชม\./);
+    assert.match(text, /ต่อจอ .* 24\.0 %\/ชม\. เทียบกับ.* 18\.0 %\/ชม\./);
     assert.match(text, /ต่ำกว่า 20% รวม 1 ครั้ง/);
     assert.match(text, /ร้อนถึง 45°C/);
     assert.equal((await get("/battery?days=99")).days, 7, "ช่วงอื่น = 7 วัน");
@@ -126,12 +126,13 @@ describe("สรุปรายวัน + วิเคราะห์", () => {
     const raw = await get(`/${reg.device_id}/battery-history?days=1`);
     assert.deepEqual([raw.days, raw.bucketMin, raw.gapMin], [1, 0, 15]);
     const p0 = raw.points.find((p: { at: string }) => p.at === iso(0));
-    assert.deepEqual(p0, { at: iso(0), pct: 100, power: false, tempC: 40, onRoute: true });
-    assert.equal(raw.points.find((p: { at: string }) => p.at === iso(125)).power, true, "เสียบ USB");
+    assert.deepEqual(p0, { at: iso(0), pct: 100, power: false, dongle: false, tempC: 40, onRoute: true });
+    assert.deepEqual([raw.points.find((p: { at: string }) => p.at === iso(125))].map((p) => [p.power, p.dongle])[0], [true, true], "เสียบ USB + dongle");
+    assert.equal(raw.points.find((p: { at: string }) => p.at === iso(65)).dongle, true, "ไม่เสียบสาย + dongle");
     const week = await get(`/${reg.device_id}/battery-history?days=7`);
     assert.deepEqual([week.days, week.bucketMin, week.gapMin], [7, 15, 30]);
     // 06:00–06:14 = 100, 99, 98 → 99
-    assert.deepEqual(week.points.find((p: { at: string }) => p.at === iso(0)), { at: iso(0), pct: 99, power: false, tempC: 40, onRoute: true });
+    assert.deepEqual(week.points.find((p: { at: string }) => p.at === iso(0)), { at: iso(0), pct: 99, power: false, dongle: false, tempC: 40, onRoute: true });
     assert.equal((await get(`/${reg.device_id}/battery-history?days=99`)).days, 1);
     const res = await app.request(`/api/admin/app-installs/${reg.device_id}/battery-history`, { headers: { cookie: C.pa } });
     assert.equal(res.status, 404);
