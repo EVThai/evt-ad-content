@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import bcrypt from "bcryptjs";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { createTestDb, s } from "./helpers/db.mts";
 
 const db = await createTestDb();
@@ -51,6 +51,7 @@ describe("บันทึกจาก device/state", () => {
     let l = await logs();
     assert.equal(l.length, 1);
     assert.deepEqual([l[0].pct, l[0].charging, l[0].plugged, l[0].tempC, l[0].onRoute, l[0].dongle], [80, false, "none", 38.2, true, true]);
+    assert.deepEqual([l[0].routeId, l[0].appVersion], [7, "1.0.5"], "เส้นทาง + เวอร์ชันแอปที่ลงทะเบียน (AD-174)");
     await ask({});
     assert.equal((await logs()).length, 1, "ยังไม่ถึง 5 นาที");
     await db.update(s.appInstalls).set({ batteryLoggedAt: new Date(Date.now() - 5 * 60e3) }).where(eq(s.appInstalls.id, reg.device_id));
@@ -58,6 +59,7 @@ describe("บันทึกจาก device/state", () => {
     l = await logs();
     assert.equal(l.length, 2);
     assert.equal(l[1].onRoute, false, "ไม่ได้ส่ง x-route-id");
+    assert.equal(l[1].routeId, null);
     // ไม่ส่ง % แบต = ไม่บันทึก
     await db.update(s.appInstalls).set({ batteryLoggedAt: null }).where(eq(s.appInstalls.id, reg.device_id));
     await app.request("/api/station/device/state", { headers: { "x-api-key": apiKey, "x-device-key": reg.device_key } });
@@ -143,7 +145,7 @@ describe("สรุปรายวัน + วิเคราะห์", () => {
     const f = await batteryFactors({ projectCodes: null } as any, 7, db as any);
     const v = (factor: string, bucket: string) => f.find((r) => r.factor === factor && r.bucket === bucket);
     // ไม่ต่อจอ: ชม.แรก ลด 12 + ช่วงท้าย 25 → 15 ใน 15 นาที = 22 ÷ 1.25 ชม.
-    assert.deepEqual(v("screen", "off"), { factor: "screen", bucket: "off", drainPctPerHour: 17.6, hours: 1.3, devices: 1 });
+    assert.deepEqual(v("screen", "off"), { factor: "screen", bucket: "off", label: null, drainPctPerHour: 17.6, hours: 1.3, devices: 1 });
     assert.equal(v("screen", "on")!.drainPctPerHour, 24);
     assert.equal(v("route", "on")!.drainPctPerHour, 18);
     assert.equal(v("route", "off"), undefined, "15 นาที น้อยเกินไป");
@@ -151,6 +153,23 @@ describe("สรุปรายวัน + วิเคราะห์", () => {
     assert.equal(v("model", "Galaxy A07")!.drainPctPerHour, 20.4);
     assert.equal(f.some((r) => r.factor === "temp" && r.bucket === "hot"), false, "ช่วงร้อน 47°C เสียบไฟอยู่ ไม่นับ");
     assert.deepEqual(await batteryFactors({ projectCodes: ["KU"] } as any, 7, db as any), []);
+    assert.equal(f.some((r) => r.factor === "line" || r.factor === "version"), false, "log เก่าไม่มีเส้นทาง/เวอร์ชัน");
+  });
+
+  test("แยกตามเส้นทาง (ชื่อจาก route_refs · เส้นทางที่ไม่รู้จักใช้เลข) และเวอร์ชันแอป (AD-174)", async () => {
+    const { batteryFactors } = await import("../src/server/battery");
+    // อีกวัน: ชม.ละ 2 ชุด ไม่เสียบสาย — สาย 7 แอป 1.0.4 ลด 12 %/ชม. · เส้นทาง 99 (ไม่มีใน route_refs) แอป 1.0.5 ลด 6 %/ชม.
+    const d0 = t0 - 86400e3;
+    const rows: (typeof s.appBatteryLogs.$inferInsert)[] = [];
+    for (let i = 0; i <= 12; i++) rows.push({ ...base, at: new Date(d0 + i * 300e3), pct: 90 - i, charging: false, plugged: "none", onRoute: true, routeId: 7, appVersion: "1.0.4" });
+    for (let i = 0; i <= 12; i++) rows.push({ ...base, at: new Date(d0 + 3 * 3600e3 + i * 300e3), pct: 90 - Math.round(i / 2), charging: false, plugged: "none", onRoute: true, routeId: 99, appVersion: "1.0.5" });
+    const ids = (await db.insert(s.appBatteryLogs).values(rows).returning({ id: s.appBatteryLogs.id })).map((r) => r.id);
+    const f = await batteryFactors({ projectCodes: null } as any, 7, db as any);
+    const line = f.filter((r) => r.factor === "line").map((r) => [r.bucket, r.label, r.drainPctPerHour]);
+    assert.deepEqual(line, [["7", "สาย 7", 12], ["99", "เส้นทาง 99", 6]]);
+    const ver = f.filter((r) => r.factor === "version").map((r) => [r.bucket, r.drainPctPerHour]);
+    assert.deepEqual(ver, [["1.0.4", 12], ["1.0.5", 6]]);
+    await db.delete(s.appBatteryLogs).where(inArray(s.appBatteryLogs.id, ids));
   });
 
   test("เครื่องที่ควรตรวจ: เสียบไฟแต่แบตลด · แบตลดเร็วต้องมีอย่างน้อย 3 เครื่องให้เทียบ · ชาร์จช้าลงเทียบช่วงก่อนหน้า", async () => {

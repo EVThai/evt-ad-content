@@ -444,6 +444,10 @@ export const appBatteryLogs = pgTable(
     onRoute: boolean("on_route"),
     /** ต่อ USB HDMI dongle ส่งภาพขึ้นทีวีอยู่ */
     dongle: boolean("dongle"),
+    /** เส้นทางที่เปิดอยู่ (AD-174) — ไม่ผูก FK: เส้นทางถูกลบได้แต่ประวัติยังอยู่ */
+    routeId: integer("route_id"),
+    /** เวอร์ชันแอปตอนบันทึก (AD-174) — เทียบแบตก่อน/หลังอัปเดตแอป */
+    appVersion: text("app_version"),
   },
   (t) => [index("app_battery_logs_install_at_idx").on(t.appInstallId, t.at), index("app_battery_logs_at_idx").on(t.at)],
 );

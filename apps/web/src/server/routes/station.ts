@@ -406,9 +406,9 @@ export const stationRoutes = new Hono()
         ...(update ? { ...update, updateReportedAt: now } : {}),
       })
       .where(eq(schema.appInstalls.id, d.id));
-    // ประวัติแบต (AD-170) — ทุก ~5 นาที พร้อมแหล่งไฟ อุณหภูมิ เปิดเส้นทาง/ต่อ dongle อยู่ไหม · บันทึกไม่ได้ไม่กระทบคำตอบ
+    // ประวัติแบต (AD-170) — ทุก ~5 นาที พร้อมแหล่งไฟ อุณหภูมิ เปิดเส้นทาง/ต่อ dongle อยู่ไหม + เส้นทาง/เวอร์ชันแอป (AD-174) · บันทึกไม่ได้ไม่กระทบคำตอบ
     if (battery) {
-      await maybeLogBattery(db, d, { pct: battery.pct, charging: battery.charging, ...parseBatteryExtras(c.req.header.bind(c.req)), onRoute: currentRouteId !== null }, now).catch((e) =>
+      await maybeLogBattery(db, d, { pct: battery.pct, charging: battery.charging, ...parseBatteryExtras(c.req.header.bind(c.req)), onRoute: currentRouteId !== null, routeId: currentRouteId, appVersion: version ?? d.appVersion }, now).catch((e) =>
         console.error("battery log failed", e),
       );
     }

@@ -65,7 +65,9 @@ export function BatteryChecks({ rows, days }: { rows: BatteryCheckRow[]; days: n
   );
 }
 
-const FACTORS: { key: BatteryFactor; title: string; order?: string[]; label: (b: string) => string }[] = [
+const byVersion = (a: string, b: string) => a.localeCompare(b, "en", { numeric: true });
+/** multi = ต้องมีอย่างน้อย 2 กลุ่มถึงแสดง (กลุ่มเดียวเทียบอะไรไม่ได้) · sort = เรียงกลุ่มเอง (ไม่ใส่ = กินแบตมากก่อน) */
+const FACTORS: { key: BatteryFactor; title: string; order?: string[]; sort?: (a: string, b: string) => number; multi?: boolean; label: (b: string) => string }[] = [
   { key: "screen", title: "ต่อจอหรือไม่", order: ["on", "off"], label: (b) => (b === "on" ? "ต่อจอ" : "ไม่ต่อจอ") },
   { key: "route", title: "เปิดเส้นทางหรือไม่", order: ["on", "off"], label: (b) => (b === "on" ? "เปิดเส้นทาง" : "ไม่เปิดเส้นทาง") },
   {
@@ -74,7 +76,9 @@ const FACTORS: { key: BatteryFactor; title: string; order?: string[]; label: (b:
     order: ["cool", "warm", "hot"],
     label: (b) => (b === "cool" ? "ต่ำกว่า 35 °C" : b === "warm" ? `35–${HOT_TEMP_C} °C` : `${HOT_TEMP_C} °C ขึ้นไป`),
   },
-  { key: "model", title: "รุ่นโทรศัพท์", label: (b) => b },
+  { key: "line", title: "เส้นทาง", multi: true, label: (b) => b },
+  { key: "version", title: "เวอร์ชันแอป", multi: true, sort: byVersion, label: (b) => `แอป ${b}` },
+  { key: "model", title: "รุ่นโทรศัพท์", multi: true, label: (b) => b },
 ];
 
 /** ประโยคสรุปของแต่ละปัจจัย — ตัวที่กินแบตสุดเทียบกับตัวที่น้อยสุด ถ้าต่างกันตั้งแต่ 1.2 เท่า */
@@ -84,7 +88,16 @@ function factorSummary(key: BatteryFactor, rows: BatteryFactorRow[], label: (b: 
   const lo = rows.reduce((a, b) => (b.drainPctPerHour < a.drainPctPerHour ? b : a));
   if (lo.drainPctPerHour <= 0 || hi.drainPctPerHour < lo.drainPctPerHour * 1.2) return "ต่างกันไม่มาก";
   const x = (hi.drainPctPerHour / lo.drainPctPerHour).toLocaleString("th-TH", { maximumFractionDigits: 1 });
-  const tip = key === "screen" && hi.bucket === "on" ? " — ควรเสียบสายทุกครั้งที่ต่อจอ" : key === "temp" && hi.bucket === "hot" ? " — เลี่ยงวางโทรศัพท์โดนแดดหรือช่องลมร้อน" : "";
+  const tip =
+    key === "screen" && hi.bucket === "on"
+      ? " — ควรเสียบสายทุกครั้งที่ต่อจอ"
+      : key === "temp" && hi.bucket === "hot"
+        ? " — เลี่ยงวางโทรศัพท์โดนแดดหรือช่องลมร้อน"
+        : key === "line"
+          ? " — รถเส้นนี้ควรเสียบสายตลอด"
+          : key === "version"
+            ? " — ดูว่าเวอร์ชันไหนกินแบต แล้วแก้ในแอป"
+            : "";
   return `${label(hi.bucket)} แบตลดเร็วกว่า ${label(lo.bucket)} ${x} เท่า${tip}`;
 }
 
@@ -92,9 +105,11 @@ export function BatteryFactors({ rows }: { rows: BatteryFactorRow[] }) {
   const max = Math.max(...rows.map((r) => r.drainPctPerHour), 1);
   const groups = FACTORS.map((f) => {
     const rs = rows.filter((r) => r.factor === f.key);
-    const ordered = f.order ? f.order.flatMap((b) => rs.filter((r) => r.bucket === b)) : rs;
-    return { ...f, rows: ordered };
-  }).filter((g) => (g.key === "model" ? g.rows.length >= 2 : g.rows.length > 0));
+    const ordered = f.order ? f.order.flatMap((b) => rs.filter((r) => r.bucket === b)) : f.sort ? [...rs].sort((a, b) => f.sort!(a.bucket, b.bucket)) : rs;
+    // ชื่อเส้นทางมาจาก server (label) — ปัจจัยอื่นแปลงจาก bucket
+    const names = new Map(rs.map((r) => [r.bucket, r.label ?? f.label(r.bucket)]));
+    return { ...f, label: (b: string) => names.get(b) ?? f.label(b), rows: ordered };
+  }).filter((g) => g.rows.length >= (g.multi ? 2 : 1));
   return (
     <section className={card} aria-labelledby="battery-factors-title">
       <h2 id="battery-factors-title" className="font-medium">

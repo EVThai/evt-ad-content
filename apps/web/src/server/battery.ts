@@ -31,7 +31,16 @@ export function parseBatteryExtras(header: (name: string) => string | undefined)
 export async function maybeLogBattery(
   db: Db,
   install: { id: string; batteryLoggedAt: Date | null },
-  v: { pct: number; charging: boolean | null; tempC: number | null; plugged: string | null; onRoute: boolean; dongle: boolean | null },
+  v: {
+    pct: number;
+    charging: boolean | null;
+    tempC: number | null;
+    plugged: string | null;
+    onRoute: boolean;
+    dongle: boolean | null;
+    routeId?: number | null;
+    appVersion?: string | null;
+  },
   now = new Date(),
 ) {
   if (install.batteryLoggedAt && now.getTime() - install.batteryLoggedAt.getTime() < (BATTERY_LOG_EVERY_MIN * 60 - 10) * 1000) return false;
@@ -292,7 +301,7 @@ function batteryPairs(u: SessionUser, from: SQL) {
   const codes = u.projectCodes === null ? null : sql.join(u.projectCodes.map((p) => sql`${p}`), sql`, `);
   return sql`
     l as (
-      select b.app_install_id, b.at, b.pct, b.temp_c, b.on_route, b.dongle, coalesce(b.plugged <> 'none', b.charging) as power,
+      select b.app_install_id, b.at, b.pct, b.temp_c, b.on_route, b.dongle, b.route_id, b.app_version, coalesce(b.plugged <> 'none', b.charging) as power,
              lag(b.at) over w as prev_at, lag(b.pct) over w as prev_pct, lag(coalesce(b.plugged <> 'none', b.charging)) over w as prev_power
       from app_battery_logs b join app_installs i on i.id = b.app_install_id
       where b.at >= ${from} - make_interval(mins => ${MAX_GAP_MIN}::int)
@@ -310,33 +319,38 @@ function batteryPairs(u: SessionUser, from: SQL) {
 /** เริ่มช่วง N วัน (รวมวันนี้) ตามเวลาไทย — ตรงกับตารางสรุปต่อเครื่อง */
 const periodStart = (days: number) => sql`((now() at time zone 'Asia/Bangkok')::date - ${days - 1}::int)::timestamp at time zone 'Asia/Bangkok'`;
 
-export type BatteryFactor = "screen" | "route" | "temp" | "model";
-export type BatteryFactorRow = { factor: BatteryFactor; bucket: string; drainPctPerHour: number; hours: number; devices: number };
+export type BatteryFactor = "screen" | "route" | "temp" | "model" | "line" | "version";
+/** label = ชื่อที่แสดง (เส้นทาง) · ปัจจัยอื่นแปลง bucket เองที่หน้าเว็บ */
+export type BatteryFactorRow = { factor: BatteryFactor; bucket: string; label: string | null; drainPctPerHour: number; hours: number; devices: number };
 
 /**
- * อะไรทำให้แบตลด: อัตราแบตลด (%/ชม.) ช่วงไม่เสียบไฟ แยกตาม ต่อจอ / เปิดเส้นทาง / อุณหภูมิ / รุ่นโทรศัพท์
+ * อะไรทำให้แบตลด: อัตราแบตลด (%/ชม.) ช่วงไม่เสียบไฟ แยกตาม ต่อจอ / เปิดเส้นทาง / อุณหภูมิ / รุ่นโทรศัพท์ / เส้นทาง / เวอร์ชันแอป (AD-174 — log ก่อน migration 0023 ไม่มีสองค่าหลัง)
  * จากประวัติดิบ (เก็บ 30 วัน) · กลุ่มที่มีข้อมูลไม่ถึง MIN_RATE_HOURS ไม่แสดง
  */
 export async function batteryFactors(u: SessionUser, days: number, db: Db = getDb()): Promise<BatteryFactorRow[]> {
   if (u.projectCodes !== null && !u.projectCodes.length) return [];
   const res = await db.execute(sql`
     with ${batteryPairs(u, periodStart(days))}
-    select f.factor, f.bucket, greatest(sum(p.prev_pct - p.pct), 0) / sum(p.gap_h) as drain, sum(p.gap_h) as hours, count(distinct p.app_install_id)::int as devices
+    select f.factor, f.bucket, max(f.label) as label, greatest(sum(p.prev_pct - p.pct), 0) / sum(p.gap_h) as drain, sum(p.gap_h) as hours, count(distinct p.app_install_id)::int as devices
     from p join app_installs i on i.id = p.app_install_id
+    left join route_refs r on r.route_id = p.route_id
     cross join lateral (values
-      ('screen', case when p.dongle then 'on' when p.dongle = false then 'off' end),
-      ('route', case when p.on_route then 'on' when p.on_route = false then 'off' end),
-      ('temp', case when p.temp_c is null then null when p.temp_c < 35 then 'cool' when p.temp_c < ${HOT_TEMP_C} then 'warm' else 'hot' end),
-      ('model', i.model)
-    ) as f(factor, bucket)
+      ('screen', case when p.dongle then 'on' when p.dongle = false then 'off' end, null),
+      ('route', case when p.on_route then 'on' when p.on_route = false then 'off' end, null),
+      ('temp', case when p.temp_c is null then null when p.temp_c < 35 then 'cool' when p.temp_c < ${HOT_TEMP_C} then 'warm' else 'hot' end, null),
+      ('model', i.model, null),
+      ('line', p.route_id::text, coalesce(r.name, 'เส้นทาง ' || p.route_id)),
+      ('version', p.app_version, null)
+    ) as f(factor, bucket, label)
     where p.unplugged and f.bucket is not null
     group by f.factor, f.bucket
     having sum(p.gap_h) >= ${MIN_RATE_HOURS}
     order by f.factor, drain desc`);
-  type Raw = { factor: BatteryFactor; bucket: string; drain: number; hours: number; devices: number };
+  type Raw = { factor: BatteryFactor; bucket: string; label: string | null; drain: number; hours: number; devices: number };
   return (res as unknown as { rows: Raw[] }).rows.map((r) => ({
     factor: r.factor,
     bucket: r.bucket,
+    label: r.label,
     drainPctPerHour: Math.round(Number(r.drain) * 10) / 10,
     hours: Math.round(Number(r.hours) * 10) / 10,
     devices: Number(r.devices),
