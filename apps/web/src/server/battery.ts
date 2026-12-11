@@ -1,6 +1,6 @@
 // ประวัติแบตเตอรี่โทรศัพท์ในรถ (AD-170) — บันทึกจาก device/state ทุก ~5 นาที · สรุปรายวัน · วิเคราะห์หาวิธีประหยัดแบต
 // ข้อมูลของเครื่อง ไม่ใช่ข้อมูลส่วนบุคคล · ไม่มีพิกัด · หน่วย metric (°C, %, นาที, ชั่วโมง)
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import { getDb, schema, type Db } from "@evt/ad-db";
 import type { SessionUser } from "./auth";
 
@@ -104,6 +104,10 @@ export type BatteryDeviceRow = {
   chargingDrainMinutes: number;
   lowEvents: number;
   maxTempC: number | null;
+  /** แบตล่าสุดของเครื่อง — ใช้เปิดกราฟรายเครื่อง */
+  batteryPct: number | null;
+  batteryCharging: boolean | null;
+  batteryAt: string | null;
 };
 
 export const BATTERY_PERIODS = [1, 7, 30] as const;
@@ -117,7 +121,7 @@ export async function batteryAnalysis(u: SessionUser, days: number, db: Db = get
   const weighted = (col: string) => sql.raw(`sum(${col} * unplugged_minutes) filter (where ${col} is not null) / nullif(sum(unplugged_minutes) filter (where ${col} is not null), 0)`);
   const res = await db.execute(sql`
     select i.id::text as id, coalesce(nullif(concat_ws(' · ', i.label, i.plate_number), ''), coalesce(i.model, 'เครื่อง') || ' ' || left(i.install_id, 8)) as name,
-           i.app_version, count(*)::int as days, min(d.min_pct)::int as min_pct,
+           i.app_version, i.battery_pct, i.battery_charging, i.battery_at, count(*)::int as days, min(d.min_pct)::int as min_pct,
            ${weighted("d.drain_pct_per_hour")} as drain, ${weighted("d.drain_on_route_pct_per_hour")} as drain_route, ${weighted("d.drain_dongle_pct_per_hour")} as drain_dongle,
            sum(d.unplugged_minutes)::int as unplugged, sum(d.charging_minutes)::int as charging, sum(d.charging_drain_minutes)::int as charging_drain,
            sum(d.low_events)::int as low_events, max(d.max_temp_c) as max_temp
@@ -140,6 +144,9 @@ export async function batteryAnalysis(u: SessionUser, days: number, db: Db = get
     charging_drain: number;
     low_events: number;
     max_temp: number | null;
+    battery_pct: number | null;
+    battery_charging: boolean | null;
+    battery_at: Date | string | null;
   };
   const r1 = (v: number | null) => (v === null ? null : Math.round(Number(v) * 10) / 10);
   return (res as unknown as { rows: Raw[] }).rows.map((r) => ({
@@ -156,6 +163,9 @@ export async function batteryAnalysis(u: SessionUser, days: number, db: Db = get
     chargingDrainMinutes: Number(r.charging_drain),
     lowEvents: Number(r.low_events),
     maxTempC: r1(r.max_temp),
+    batteryPct: r.battery_pct,
+    batteryCharging: r.battery_charging,
+    batteryAt: r.battery_at ? new Date(r.battery_at).toISOString() : null,
   }));
 }
 
@@ -268,4 +278,147 @@ export async function batteryHistory(appInstallId: string, days: number, db: Db 
     onRoute: r.on_route,
   }));
   return { days, bucketMin, gapMin: Math.max(MAX_GAP_MIN, bucketMin * 2), points };
+}
+
+// ─── เจาะลึกจากประวัติดิบ (AD-173): เครื่องที่ควรตรวจ · อะไรทำให้แบตลด ───
+
+/** ช่วงชาร์จที่แบตเกินนี้ไม่เอามาคิดความเร็วชาร์จ (ใกล้เต็มชาร์จช้าลงเองตามปกติ) */
+const CHARGE_RATE_MAX_PCT = 95;
+/** ชั่วโมงขั้นต่ำก่อนเชื่ออัตรา — น้อยกว่านี้ไม่แสดง */
+const MIN_RATE_HOURS = 0.5;
+
+/** CTE l, p: คู่จุดติดกัน (ห่างไม่เกิน MAX_GAP_MIN) ของเครื่องที่ผู้ใช้เห็น ตั้งแต่ from — power = เสียบไฟ/ชาร์จ (null = ไม่ทราบ) */
+function batteryPairs(u: SessionUser, from: SQL) {
+  const codes = u.projectCodes === null ? null : sql.join(u.projectCodes.map((p) => sql`${p}`), sql`, `);
+  return sql`
+    l as (
+      select b.app_install_id, b.at, b.pct, b.temp_c, b.on_route, b.dongle, coalesce(b.plugged <> 'none', b.charging) as power,
+             lag(b.at) over w as prev_at, lag(b.pct) over w as prev_pct, lag(coalesce(b.plugged <> 'none', b.charging)) over w as prev_power
+      from app_battery_logs b join app_installs i on i.id = b.app_install_id
+      where b.at >= ${from} - make_interval(mins => ${MAX_GAP_MIN}::int)
+        ${codes ? sql`and (i.project_code in (${codes}) or i.assigned_project_code in (${codes}))` : sql``}
+      window w as (partition by b.app_install_id order by b.at)
+    ), p as (
+      select l.*, extract(epoch from at - prev_at) / 3600.0 as gap_h,
+             coalesce(power = false and prev_power = false, false) as unplugged,
+             coalesce(power and prev_power, false) as plugged
+      from l
+      where prev_at is not null and at - prev_at <= make_interval(mins => ${MAX_GAP_MIN}::int) and at >= ${from}
+    )`;
+}
+
+/** เริ่มช่วง N วัน (รวมวันนี้) ตามเวลาไทย — ตรงกับตารางสรุปต่อเครื่อง */
+const periodStart = (days: number) => sql`((now() at time zone 'Asia/Bangkok')::date - ${days - 1}::int)::timestamp at time zone 'Asia/Bangkok'`;
+
+export type BatteryFactor = "screen" | "route" | "temp" | "model";
+export type BatteryFactorRow = { factor: BatteryFactor; bucket: string; drainPctPerHour: number; hours: number; devices: number };
+
+/**
+ * อะไรทำให้แบตลด: อัตราแบตลด (%/ชม.) ช่วงไม่เสียบไฟ แยกตาม ต่อจอ / เปิดเส้นทาง / อุณหภูมิ / รุ่นโทรศัพท์
+ * จากประวัติดิบ (เก็บ 30 วัน) · กลุ่มที่มีข้อมูลไม่ถึง MIN_RATE_HOURS ไม่แสดง
+ */
+export async function batteryFactors(u: SessionUser, days: number, db: Db = getDb()): Promise<BatteryFactorRow[]> {
+  if (u.projectCodes !== null && !u.projectCodes.length) return [];
+  const res = await db.execute(sql`
+    with ${batteryPairs(u, periodStart(days))}
+    select f.factor, f.bucket, greatest(sum(p.prev_pct - p.pct), 0) / sum(p.gap_h) as drain, sum(p.gap_h) as hours, count(distinct p.app_install_id)::int as devices
+    from p join app_installs i on i.id = p.app_install_id
+    cross join lateral (values
+      ('screen', case when p.dongle then 'on' when p.dongle = false then 'off' end),
+      ('route', case when p.on_route then 'on' when p.on_route = false then 'off' end),
+      ('temp', case when p.temp_c is null then null when p.temp_c < 35 then 'cool' when p.temp_c < ${HOT_TEMP_C} then 'warm' else 'hot' end),
+      ('model', i.model)
+    ) as f(factor, bucket)
+    where p.unplugged and f.bucket is not null
+    group by f.factor, f.bucket
+    having sum(p.gap_h) >= ${MIN_RATE_HOURS}
+    order by f.factor, drain desc`);
+  type Raw = { factor: BatteryFactor; bucket: string; drain: number; hours: number; devices: number };
+  return (res as unknown as { rows: Raw[] }).rows.map((r) => ({
+    factor: r.factor,
+    bucket: r.bucket,
+    drainPctPerHour: Math.round(Number(r.drain) * 10) / 10,
+    hours: Math.round(Number(r.hours) * 10) / 10,
+    devices: Number(r.devices),
+  }));
+}
+
+export type BatteryCheckReason =
+  | { kind: "fast_drain"; drainPctPerHour: number; medianPctPerHour: number; runtimeHours: number }
+  | { kind: "charging_drain"; minutes: number }
+  | { kind: "slower_charge"; beforePctPerHour: number; nowPctPerHour: number };
+export type BatteryCheckRow = {
+  id: string;
+  name: string;
+  batteryPct: number | null;
+  batteryCharging: boolean | null;
+  batteryAt: string | null;
+  reasons: BatteryCheckReason[];
+};
+
+/**
+ * เครื่องที่ควรตรวจ — จากประวัติดิบ ช่วงที่เลือก เทียบกับช่วงก่อนหน้าที่ยาวเท่ากัน
+ * แบตลดเร็ว: ≥ 1.5 เท่าของค่ากลางทั้งฝูง และมากกว่า ≥ 2 %/ชม. (ต้องมีข้อมูล ≥ 3 เครื่อง) · เสียบไฟแต่แบตลด ≥ 30 นาที
+ * ชาร์จช้าลง: ความเร็วชาร์จ (เสียบไฟ แบตต่ำกว่า 95% และไม่ลด — ช่วงที่ลดนับเป็น "เสียบไฟแต่แบตลด" แทน) เหลือ < 70% ของช่วงก่อนหน้า
+ */
+export async function batteryChecks(u: SessionUser, days: number, db: Db = getDb()): Promise<BatteryCheckRow[]> {
+  if (u.projectCodes !== null && !u.projectCodes.length) return [];
+  const res = await db.execute(sql`
+    with ${batteryPairs(u, periodStart(days * 2))}, s as (
+      select app_install_id, at >= ${periodStart(days)} as cur,
+             sum(gap_h) filter (where unplugged) as unplug_h,
+             greatest(sum(prev_pct - pct) filter (where unplugged), 0) as unplug_drop,
+             sum(gap_h) filter (where plugged and prev_pct < ${CHARGE_RATE_MAX_PCT} and pct >= prev_pct) as charge_h,
+             sum(pct - prev_pct) filter (where plugged and prev_pct < ${CHARGE_RATE_MAX_PCT} and pct >= prev_pct) as charge_gain,
+             coalesce(sum(gap_h) filter (where plugged and pct < prev_pct), 0) * 60 as charging_drain_min
+      from p group by 1, 2
+    )
+    select i.id::text as id, coalesce(nullif(concat_ws(' · ', i.label, i.plate_number), ''), coalesce(i.model, 'เครื่อง') || ' ' || left(i.install_id, 8)) as name,
+           i.battery_pct, i.battery_charging, i.battery_at,
+           c.unplug_h, c.unplug_drop, c.charge_h, c.charge_gain, c.charging_drain_min, b.charge_h as prev_charge_h, b.charge_gain as prev_charge_gain
+    from s c join app_installs i on i.id = c.app_install_id
+    left join s b on b.app_install_id = c.app_install_id and not b.cur
+    where c.cur`);
+  type Raw = {
+    id: string;
+    name: string;
+    battery_pct: number | null;
+    battery_charging: boolean | null;
+    battery_at: Date | string | null;
+    unplug_h: number | null;
+    unplug_drop: number | null;
+    charge_h: number | null;
+    charge_gain: number | null;
+    charging_drain_min: number;
+    prev_charge_h: number | null;
+    prev_charge_gain: number | null;
+  };
+  const raws = (res as unknown as { rows: Raw[] }).rows;
+  const rate = (gain: number | null, h: number | null) => (h !== null && Number(h) >= MIN_RATE_HOURS && gain !== null ? Number(gain) / Number(h) : null);
+  const r1 = (v: number) => Math.round(v * 10) / 10;
+  const drains = new Map(raws.map((r) => [r.id, rate(r.unplug_drop, r.unplug_h)]));
+  const sorted = [...drains.values()].filter((v): v is number => v !== null).sort((a, b) => a - b);
+  const median = sorted.length >= 3 ? sorted[Math.floor(sorted.length / 2)] : null;
+  const out: BatteryCheckRow[] = [];
+  for (const r of raws) {
+    const reasons: BatteryCheckReason[] = [];
+    const drain = drains.get(r.id) ?? null;
+    if (drain !== null && median !== null && drain > median * 1.5 && drain - median >= 2)
+      reasons.push({ kind: "fast_drain", drainPctPerHour: r1(drain), medianPctPerHour: r1(median), runtimeHours: r1(100 / drain) });
+    const cdm = Math.round(Number(r.charging_drain_min));
+    if (cdm >= 30) reasons.push({ kind: "charging_drain", minutes: cdm });
+    const now = rate(r.charge_gain, r.charge_h);
+    const before = rate(r.prev_charge_gain, r.prev_charge_h);
+    if (now !== null && before !== null && before > 0 && now < before * 0.7) reasons.push({ kind: "slower_charge", beforePctPerHour: r1(before), nowPctPerHour: r1(now) });
+    if (reasons.length)
+      out.push({
+        id: r.id,
+        name: r.name,
+        batteryPct: r.battery_pct,
+        batteryCharging: r.battery_charging,
+        batteryAt: r.battery_at ? new Date(r.battery_at).toISOString() : null,
+        reasons,
+      });
+  }
+  return out.sort((a, b) => b.reasons.length - a.reasons.length || a.name.localeCompare(b.name, "th"));
 }

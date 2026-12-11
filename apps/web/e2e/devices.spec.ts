@@ -252,12 +252,24 @@ test("วิเคราะห์แบตเตอรี่ (AD-170): ประ
   await expect(sub.getByRole("link", { name: "วิเคราะห์แบตเตอรี่" })).toHaveAttribute("aria-current", "page");
   await expect(sub.getByRole("link", { name: "เครื่องในรถ" })).not.toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("heading", { level: 1, name: "วิเคราะห์แบตเตอรี่" })).toBeVisible();
-  const section = page.locator("section").filter({ has: page.getByRole("heading", { name: "สรุปต่อเครื่อง" }) });
+  const section = page.locator("main");
   await expect(section.getByRole("link", { name: "7 วัน" })).toHaveAttribute("aria-current", "page");
   const row = section.getByRole("table", { name: "แบตเตอรี่ต่อเครื่อง" }).getByRole("row").filter({ hasText: "รถ E2E 1" });
   await expect(row.getByRole("cell")).toHaveText([/รถ E2E 1/, "12.0", "12.0", "—", "1.0 / 1.0", "60", "66", "0", "46.0"]);
   await expect(section.getByRole("list", { name: "ข้อสังเกต" })).toContainText("เสียบไฟอยู่แต่แบตยังลด");
   await expect(section.getByRole("list", { name: "ข้อสังเกต" })).toContainText("แบตร้อนถึง 45°C");
+  // เจาะลึก (AD-173): เครื่องที่ควรตรวจ (เสียบ USB 55 นาทีแต่แบตลด) · อะไรทำให้แบตลด (ไม่เสียบสาย 1 ชม. ลด 12 %/ชม.)
+  await expect(section.getByRole("list", { name: "เครื่องที่ควรตรวจ" }).getByRole("listitem").filter({ hasText: "รถ E2E 1" }).first()).toContainText(
+    "เสียบไฟแต่แบตยังลด 55 นาที",
+  );
+  await expect(section.getByRole("table", { name: "แบตลดตามต่อจอหรือไม่" }).getByRole("row", { name: /ไม่ต่อจอ/ })).toContainText("12.0");
+  await expect(section.getByRole("table", { name: "แบตลดตามอุณหภูมิแบต" }).getByRole("row", { name: /35–45 °C/ })).toContainText("12.0");
+  // กดชื่อเครื่องในตาราง → กราฟ
+  await row.getByRole("button", { name: /รถ E2E 1/ }).click();
+  const fromTable = page.getByRole("dialog", { name: /แบตเตอรี่ · รถ E2E 1/ });
+  await expect(fromTable.getByRole("img", { name: /กราฟแบตเตอรี่ 24 ชั่วโมง/ })).toBeVisible();
+  await fromTable.getByRole("button", { name: "ปิด" }).click();
+  await expect(fromTable).toHaveCount(0);
 
   await section.getByRole("link", { name: "วันนี้" }).click();
   await expect(page).toHaveURL(/\/devices\/battery\?days=1/);

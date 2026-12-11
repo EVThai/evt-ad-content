@@ -138,6 +138,43 @@ describe("สรุปรายวัน + วิเคราะห์", () => {
     assert.equal(res.status, 404);
   });
 
+  test("อะไรทำให้แบตลด: แยกต่อจอ/เปิดเส้นทาง/อุณหภูมิ/รุ่น เฉพาะช่วงไม่เสียบสาย · กลุ่มที่ข้อมูลไม่ถึงครึ่งชั่วโมงไม่แสดง · โครงการอื่นไม่เห็น", async () => {
+    const { batteryFactors } = await import("../src/server/battery");
+    const f = await batteryFactors({ projectCodes: null } as any, 7, db as any);
+    const v = (factor: string, bucket: string) => f.find((r) => r.factor === factor && r.bucket === bucket);
+    // ไม่ต่อจอ: ชม.แรก ลด 12 + ช่วงท้าย 25 → 15 ใน 15 นาที = 22 ÷ 1.25 ชม.
+    assert.deepEqual(v("screen", "off"), { factor: "screen", bucket: "off", drainPctPerHour: 17.6, hours: 1.3, devices: 1 });
+    assert.equal(v("screen", "on")!.drainPctPerHour, 24);
+    assert.equal(v("route", "on")!.drainPctPerHour, 18);
+    assert.equal(v("route", "off"), undefined, "15 นาที น้อยเกินไป");
+    assert.equal(v("temp", "warm")!.drainPctPerHour, 20.4);
+    assert.equal(v("model", "Galaxy A07")!.drainPctPerHour, 20.4);
+    assert.equal(f.some((r) => r.factor === "temp" && r.bucket === "hot"), false, "ช่วงร้อน 47°C เสียบไฟอยู่ ไม่นับ");
+    assert.deepEqual(await batteryFactors({ projectCodes: ["KU"] } as any, 7, db as any), []);
+  });
+
+  test("เครื่องที่ควรตรวจ: เสียบไฟแต่แบตลด · แบตลดเร็วต้องมีอย่างน้อย 3 เครื่องให้เทียบ · ชาร์จช้าลงเทียบช่วงก่อนหน้า", async () => {
+    const { batteryChecks } = await import("../src/server/battery");
+    const [c] = await batteryChecks({ projectCodes: null } as any, 7, db as any);
+    assert.equal(c.name, "รถ 3");
+    assert.deepEqual(c.reasons, [{ kind: "charging_drain", minutes: 55 }], "คู่จุดเสียบ USB ทั้งสองฝั่ง 11 คู่ × 5 นาที · เครื่องเดียว = ไม่เทียบแบตลดเร็ว");
+    // ชาร์จช้าลง: 8–14 วันก่อน ชาร์จ 30 %/ชม. · ช่วงนี้ 10 %/ชม.
+    const old = (min: number) => new Date(t0 - 10 * 86400e3 + min * 60e3);
+    const now = (min: number) => at(300 + min);
+    const rows: (typeof s.appBatteryLogs.$inferInsert)[] = [];
+    for (let i = 0; i <= 12; i++) rows.push({ ...base, at: old(i * 5), pct: 40 + Math.round(i * 2.5), charging: true, plugged: "ac" });
+    for (let i = 0; i <= 12; i++) rows.push({ ...base, at: now(i * 5), pct: 40 + Math.round(i * 0.84), charging: true, plugged: "ac" });
+    await db.insert(s.appBatteryLogs).values(rows);
+    const [c2] = await batteryChecks({ projectCodes: null } as any, 7, db as any);
+    const slow = c2.reasons.find((r) => r.kind === "slower_charge");
+    assert.deepEqual(slow, { kind: "slower_charge", beforePctPerHour: 30, nowPctPerHour: 10 });
+    await db.delete(s.appBatteryLogs).where(eq(s.appBatteryLogs.charging, true));
+    await db.insert(s.appBatteryLogs).values(
+      Array.from({ length: 12 }, (_, j) => ({ ...base, at: at(120 + (j + 1) * 5), pct: 64 - (j + 1), charging: true, plugged: "usb", tempC: 47, onRoute: true, dongle: true })),
+    );
+    assert.deepEqual(await batteryChecks({ projectCodes: ["KU"] } as any, 7, db as any), []);
+  });
+
   test("purge ลบประวัติดิบเกิน 30 วัน · สรุปรายวันยังอยู่ · ลบเครื่อง = ประวัติแบตหายด้วย", async () => {
     await db.insert(s.appBatteryLogs).values({ ...base, at: new Date(Date.now() - 31 * 86400e3), pct: 50 });
     const r = await purge();

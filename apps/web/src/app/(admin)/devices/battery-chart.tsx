@@ -51,7 +51,29 @@ function timeTicks(from: number, to: number, days: number, narrow: boolean) {
   return out;
 }
 
-export function BatteryChartDialog({ install: i, name, onClose }: { install: AppInstallItem; name: string; onClose: () => void }) {
+/** พอสำหรับเปิดกราฟ: id + แบตล่าสุด */
+export type BatteryDevice = Pick<AppInstallItem, "id" | "batteryPct" | "batteryCharging" | "batteryAt">;
+
+/** ชื่อเครื่องที่กดแล้วเปิดกราฟ — ใช้ในหน้าวิเคราะห์แบตเตอรี่ (server component ใส่ได้) */
+export function BatteryChartButton({ device, name, className = "" }: { device: BatteryDevice; name: string; className?: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        title="กดเพื่อดูกราฟแบต"
+        onClick={() => setOpen(true)}
+        className={`text-left underline decoration-gray-300 underline-offset-2 hover:decoration-gray-700 focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none ${className}`}
+      >
+        {name}
+      </button>
+      {open && <BatteryChartDialog install={device} name={name} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+export function BatteryChartDialog({ install: i, name, onClose }: { install: BatteryDevice; name: string; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [days, setDays] = useState<number>(1);
   const [data, setData] = useState<History | null>(null);
