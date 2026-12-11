@@ -257,6 +257,19 @@ test("วิเคราะห์แบตเตอรี่ (AD-170): ประ
   await expect(row).toBeVisible();
   const [download] = await Promise.all([page.waitForEvent("download"), section.getByRole("link", { name: "CSV รายวัน" }).click()]);
   expect(download.suggestedFilename()).toBe("battery-1d.csv");
+
+  // กดรูปแบตในตาราง → กราฟของเครื่องนั้น
+  await installs(page).getByRole("row").filter({ hasText: model }).getByTestId("battery").click();
+  const chart = page.getByRole("dialog", { name: "แบตเตอรี่ · รถ E2E 1" });
+  await expect(chart.getByRole("img", { name: /กราฟแบตเตอรี่ 24 ชั่วโมง ต่ำสุด 66% สูงสุด 90%/ })).toBeVisible();
+  await expect(chart.getByText("46.0 °C")).toBeVisible();
+  await chart.getByText("ดูเป็นตาราง").click();
+  await expect(chart.getByRole("table").getByRole("row")).toHaveCount(26); // หัว + 25 จุด
+  await chart.getByRole("button", { name: "7 วัน" }).click();
+  await expect(chart.getByRole("button", { name: "7 วัน" })).toHaveAttribute("aria-pressed", "true");
+  await expect(chart.getByText("แต่ละจุดเป็นค่าเฉลี่ย 15 นาที")).toBeVisible();
+  await chart.getByRole("button", { name: "ปิด" }).click();
+  await expect(chart).toHaveCount(0);
 });
 
 test("สั่งอัพเดตโฆษณาทุกเครื่อง → แจ้งจำนวน", async ({ page }) => {
