@@ -1,7 +1,6 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { getDb, schema } from "@evt/ad-db";
-import { batteryAnalysis, batteryInsights } from "@/server/battery";
-import { batteryDays, listAppInstalls } from "@/server/routes/admin-app-installs";
+import { listAppInstalls } from "@/server/routes/admin-app-installs";
 import { listAppKeys } from "@/server/routes/admin-app-keys";
 import { latestAppRelease, listAppReleases } from "@/server/routes/admin-app-releases";
 import { listDevices } from "@/server/routes/admin-devices";
@@ -10,13 +9,10 @@ import { requireSection } from "../section";
 import { AppInstalls } from "./app-installs";
 import { AppKeys } from "./app-keys";
 import { AppReleases } from "./app-releases";
-import { BatteryAnalysis } from "./battery-analysis";
 import { DevicesManager } from "./devices-manager";
 
-export default async function DevicesPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+export default async function DevicesPage() {
   const { user, item } = await requireSection("/devices");
-  const days = batteryDays((await searchParams).battery);
-  const battery = await batteryAnalysis(user, days);
   const [devices, projects, installs] = await Promise.all([listDevices(user, undefined, true), listProjects(user), listAppInstalls(user)]);
   const activeProjects = projects.filter((p) => p.active).map((p) => ({ code: p.code, name: p.name }));
   const latest = await latestAppRelease();
@@ -34,7 +30,6 @@ export default async function DevicesPage({ searchParams }: { searchParams: Prom
           .where(and(eq(schema.routeRefs.active, true), inArray(schema.routeRefs.projectCode, activeProjects.length ? activeProjects.map((p) => p.code) : [""])))
           .orderBy(asc(schema.routeRefs.name))}
       />
-      <BatteryAnalysis days={days} rows={battery} insights={batteryInsights(battery)} />
       <DevicesManager devices={devices.filter((d) => d.active)} />
       {user.role === "super_admin" && (
         <AppReleases

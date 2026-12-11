@@ -1,4 +1,4 @@
-// วิเคราะห์แบตเตอรี่โทรศัพท์ในรถ (AD-170) — จากสรุปรายวัน · เลือกช่วง 1/7/30 วัน (ลิงก์ ?battery=) · ข้อสังเกตอัตโนมัติ · CSV รายวัน
+// วิเคราะห์แบตเตอรี่โทรศัพท์ในรถ (AD-170) — เมนูย่อยของอุปกรณ์ /devices/battery (AD-172) · จากสรุปรายวัน · เลือกช่วง 1/7/30 วัน (ลิงก์ ?days=) · ข้อสังเกตอัตโนมัติ · CSV รายวัน
 import Link from "next/link";
 import { BATTERY_LOG_EVERY_MIN, BATTERY_PERIODS, HOT_TEMP_C, type BatteryDeviceRow, type BatteryInsight } from "@/server/battery";
 
@@ -9,17 +9,17 @@ const td = "px-3 py-2 text-right tabular-nums";
 
 export function BatteryAnalysis({ days, rows, insights }: { days: number; rows: BatteryDeviceRow[]; insights: BatteryInsight[] }) {
   return (
-    <section className="mt-6 rounded-2xl border border-gray-100 bg-white p-5 text-sm shadow-sm" aria-labelledby="battery-title">
+    <section className="mt-4 rounded-2xl border border-gray-100 bg-white p-5 text-sm shadow-sm" aria-labelledby="battery-title">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="battery-title" className="font-medium">
-          วิเคราะห์แบตเตอรี่
+          สรุปต่อเครื่อง
         </h2>
         <div className="flex items-center gap-2">
           <nav aria-label="ช่วงวิเคราะห์แบต" className="flex overflow-hidden rounded-xl border border-gray-300">
             {BATTERY_PERIODS.map((d) => (
               <Link
                 key={d}
-                href={`/devices?battery=${d}#battery-title`}
+                href={`/devices/battery?days=${d}`}
                 scroll={false}
                 aria-current={d === days ? "page" : undefined}
                 className={`px-3 py-1 ${d === days ? "bg-brand text-white" : "hover:bg-gray-50"}`}

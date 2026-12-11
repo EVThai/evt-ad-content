@@ -7,7 +7,7 @@ import { ROLE_LABELS, navFor } from "./nav";
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   // cookie หมดอายุ / ถูก logout ที่อื่น → login ใหม่
   const user = await requireUser();
-  const items = navFor(user.role).map(({ href, icon, label }) => ({ href, icon, label }));
+  const items = navFor(user.role).map(({ href, icon, label, sub }) => ({ href, icon, label, sub: sub?.map((s) => ({ href: s.href, label: s.label })) }));
   return (
     <AdminShell items={items} user={{ displayName: user.displayName, roleLabel: ROLE_LABELS[user.role], isAdmin: user.role === "super_admin", canChangePassword: !evtOfficeEnabled() }}>
       {children}

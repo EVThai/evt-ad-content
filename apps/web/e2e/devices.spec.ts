@@ -243,8 +243,16 @@ test("วิเคราะห์แบตเตอรี่ (AD-170): ประ
   await sql(`insert into app_battery_logs (app_install_id, at, pct, charging, plugged, temp_c, on_route, dongle) values ${values.join(",")}`);
   expect((await page.request.get("/api/cron/rollup-plays", { headers: { authorization: `Bearer ${CRON_SECRET}` } })).ok()).toBe(true);
 
+  // เมนูย่อยของอุปกรณ์ (AD-172)
   await page.goto("/devices");
-  const section = page.locator("section").filter({ has: page.getByRole("heading", { name: "วิเคราะห์แบตเตอรี่" }) });
+  const sub = page.locator("aside").getByRole("list", { name: "เมนูย่อย อุปกรณ์" });
+  await expect(sub.getByRole("link", { name: "เครื่องในรถ" })).toHaveAttribute("aria-current", "page");
+  await sub.getByRole("link", { name: "วิเคราะห์แบตเตอรี่" }).click();
+  await expect(page).toHaveURL(/\/devices\/battery$/);
+  await expect(sub.getByRole("link", { name: "วิเคราะห์แบตเตอรี่" })).toHaveAttribute("aria-current", "page");
+  await expect(sub.getByRole("link", { name: "เครื่องในรถ" })).not.toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("heading", { level: 1, name: "วิเคราะห์แบตเตอรี่" })).toBeVisible();
+  const section = page.locator("section").filter({ has: page.getByRole("heading", { name: "สรุปต่อเครื่อง" }) });
   await expect(section.getByRole("link", { name: "7 วัน" })).toHaveAttribute("aria-current", "page");
   const row = section.getByRole("table", { name: "แบตเตอรี่ต่อเครื่อง" }).getByRole("row").filter({ hasText: "รถ E2E 1" });
   await expect(row.getByRole("cell")).toHaveText([/รถ E2E 1/, "12.0", "12.0", "—", "1.0 / 1.0", "60", "66", "0", "46.0"]);
@@ -252,13 +260,15 @@ test("วิเคราะห์แบตเตอรี่ (AD-170): ประ
   await expect(section.getByRole("list", { name: "ข้อสังเกต" })).toContainText("แบตร้อนถึง 45°C");
 
   await section.getByRole("link", { name: "วันนี้" }).click();
-  await expect(page).toHaveURL(/battery=1/);
+  await expect(page).toHaveURL(/\/devices\/battery\?days=1/);
   await expect(section.getByRole("link", { name: "วันนี้" })).toHaveAttribute("aria-current", "page");
   await expect(row).toBeVisible();
   const [download] = await Promise.all([page.waitForEvent("download"), section.getByRole("link", { name: "CSV รายวัน" }).click()]);
   expect(download.suggestedFilename()).toBe("battery-1d.csv");
 
   // กดรูปแบตในตาราง → กราฟของเครื่องนั้น
+  await sub.getByRole("link", { name: "เครื่องในรถ" }).click();
+  await expect(page).toHaveURL(/\/devices$/);
   await installs(page).getByRole("row").filter({ hasText: model }).getByTestId("battery").click();
   const chart = page.getByRole("dialog", { name: "แบตเตอรี่ · รถ E2E 1" });
   await expect(chart.getByRole("img", { name: /กราฟแบตเตอรี่ 24 ชั่วโมง ต่ำสุด 66% สูงสุด 90%/ })).toBeVisible();

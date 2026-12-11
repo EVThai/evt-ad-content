@@ -41,7 +41,7 @@ const ICONS: Record<string, IconType> = {
 
 const COLLAPSED_KEY = "evt_ad_sidebar_collapsed";
 
-type Item = { href: string; icon: string; label: string };
+type Item = { href: string; icon: string; label: string; sub?: { href: string; label: string }[] };
 
 function NavLink({ href, label, Icon, active, collapsed, onNavigate }: { href: string; label: string; Icon: IconType; active: boolean; collapsed: boolean; onNavigate: () => void }) {
   return (
@@ -107,7 +107,11 @@ export function AdminShell({
 
   const isActive = (href: string) => pathname === href || pathname.startsWith(href + "/");
   const current = items.find((i) => isActive(i.href));
-  const pageTitle = pathname === "/" ? "ภาพรวม" : (current?.label ?? "EVT Ad Content");
+  // เมนูย่อยที่ตรงที่สุด (path ยาวสุดที่ขึ้นต้นตรงกัน) — /devices/battery ไม่ทำให้ "เครื่องในรถ" (/devices) ติดด้วย
+  const activeSub = (i: Item) =>
+    i.sub?.filter((s) => isActive(s.href)).sort((a, b) => b.href.length - a.href.length)[0]?.href;
+  const currentSub = current?.sub?.find((s) => s.href === activeSub(current));
+  const pageTitle = pathname === "/" ? "ภาพรวม" : current ? (currentSub && currentSub.href !== current.href ? `${current.label} · ${currentSub.label}` : current.label) : "EVT Ad Content";
   const close = () => setOpen(false);
 
   return (
@@ -133,7 +137,28 @@ export function AdminShell({
         <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain px-3 py-4">
           <NavLink href="/" label="ภาพรวม" Icon={MdDashboard} active={pathname === "/"} collapsed={collapsed} onNavigate={close} />
           {items.map((i) => (
-            <NavLink key={i.href} href={i.href} label={i.label} Icon={ICONS[i.icon] ?? FaFolderOpen} active={isActive(i.href)} collapsed={collapsed} onNavigate={close} />
+            <div key={i.href}>
+              <NavLink href={i.href} label={i.label} Icon={ICONS[i.icon] ?? FaFolderOpen} active={isActive(i.href) && (!i.sub || collapsed)} collapsed={collapsed} onNavigate={close} />
+              {i.sub && (
+                <ul className={`mt-1 ml-5 space-y-0.5 border-l border-white/15 pl-3 ${collapsed ? "lg:hidden" : ""}`} aria-label={`เมนูย่อย ${i.label}`}>
+                  {i.sub.map((s) => {
+                    const on = activeSub(i) === s.href;
+                    return (
+                      <li key={s.href}>
+                        <Link
+                          href={s.href}
+                          onClick={close}
+                          aria-current={on ? "page" : undefined}
+                          className={`block truncate rounded-lg px-3 py-1.5 text-sm transition-all ${on ? "bg-brand font-medium text-white shadow-md" : "text-white/60 hover:bg-white/10 hover:text-white"}`}
+                        >
+                          {s.label}
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
           ))}
         </nav>
 

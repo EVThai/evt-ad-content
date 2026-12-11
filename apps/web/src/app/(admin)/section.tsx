@@ -4,10 +4,12 @@ import { notFound } from "next/navigation";
 import { requireUser } from "@/server/page-auth";
 import { NAV } from "./nav";
 
-/** ผู้ใช้ที่ login + มี role ที่เห็นเมนูนี้ — ไม่มีสิทธิ์ = 404 (ไม่บอกว่ามีหน้านี้) */
+/** ผู้ใช้ที่ login + มี role ที่เห็นเมนูนี้ — ไม่มีสิทธิ์ = 404 (ไม่บอกว่ามีหน้านี้) · เมนูย่อยใช้สิทธิ์ของเมนูหลัก แต่ชื่อ/คำอธิบายของตัวเอง */
 export async function requireSection(href: string) {
-  const item = NAV.find((n) => n.href === href);
-  if (!item) throw new Error(`ไม่มีเมนู ${href} ใน NAV`);
+  const parent = NAV.find((n) => n.href === href) ?? NAV.find((n) => n.sub?.some((s) => s.href === href));
+  if (!parent) throw new Error(`ไม่มีเมนู ${href} ใน NAV`);
+  const sub = parent.href === href ? undefined : parent.sub?.find((s) => s.href === href);
+  const item = sub ? { ...parent, ...sub } : parent;
   const user = await requireUser(href);
   if (!item.roles.includes(user.role)) notFound();
   return { user, item };
