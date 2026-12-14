@@ -93,6 +93,7 @@ pnpm --filter @evt/ad-db create-admin
 | GET | `/api/station/projects/:code/media/:id?v=` | `x-api-key` | 302 ไป R2 · URL คงที่ (แอปใช้ตัดสินโหลดใหม่) · ได้เฉพาะสื่อในรายการ |
 | POST | `/api/station/device/choice` | `x-api-key` + `x-device-key` | คนขับเลือกโครงการ/เส้นทาง (AD-148) · `plate_number` ไม่บังคับ = เลขทะเบียน (AD-160, ไม่ส่ง = ไม่แตะ) |
 | POST | `/api/station/device/status` | `x-api-key` + `x-device-key` | สถานะรถจากแอป (AD-160): `{out_of_service?, plate_number?, changed_at?}` ส่งเฉพาะที่เปลี่ยน · รายการที่มาช้ากว่าสถานะล่าสุดไม่ย้อนสถานะ |
+| POST | `/api/station/device/locations` | `x-api-key` + `x-device-key` | พิกัดดิบ (AD-175): `{points:[{at, lat, lng, accuracy_m?, speed_kmh?, bearing?, route_id?}]}` สูงสุด 500 · ซ้ำ (เครื่อง+เวลา) ข้าม · เก่าเกิน 7 วัน/ล้ำอนาคตเกิน 10 นาที/0,0 ไม่รับ · ตอบ `{accepted, rejected}` |
 | GET | `/api/station/device/state` | `x-api-key` + `x-device-key` | แอปถามทุก 3 นาที (AD-134 · เดิม 1 นาที ลดเพื่อลด log บน Supabase 2026-12-10) · มี `plate_number`, `out_of_service` ให้แอปที่ติดตั้งใหม่เติมช่อง |
 | GET/POST | `/api/admin/app-keys` | session (ผู้ดูแลระบบ) | รายการ / ออก key แอป StationAnnouncer (แสดงครั้งเดียว) · มีได้หลายอันพร้อมกัน |
 | GET / PATCH | `/api/admin/app-installs[/:id]` | session (ผู้ดูแลระบบ / ผู้ดูแลโครงการ) | เครื่องที่ดึงโฆษณา (AD-127) · PATCH `{label}` ตั้งชื่อเครื่อง |
@@ -119,7 +120,7 @@ pnpm --filter @evt/ad-db create-admin
 - ETag ไม่รวม `generatedAt` → เปลี่ยนเฉพาะเมื่อเนื้อหาเปลี่ยน
 - เวลาในวัน (`daily_start/end`) เป็นเวลาไทย · timestamp เก็บ timestamptz · รายงานรายวันตัดวันตาม Asia/Bangkok
 - แก้ schema: แก้ `schema.ts` → `pnpm db:generate` → ตรวจ SQL → `pnpm db:migrate`
-- PDPA: ไม่เก็บข้อมูลผู้โดยสาร พิกัดดิบ หรือผู้ติดต่อของผู้ลงโฆษณา · ค่า secret ใส่ Vercel แบบ Sensitive เท่านั้น
+- PDPA: ไม่เก็บข้อมูลผู้โดยสาร หรือผู้ติดต่อของผู้ลงโฆษณา · พิกัดดิบของรถเก็บได้ตั้งแต่ 2026-12-14 (Ahanthrik ยืนยัน, AD-175) เก็บ 7 วัน · ค่า secret ใส่ Vercel แบบ Sensitive เท่านั้น
 - R2: bucket private เสมอ · ห้ามใช้ `r2.dev` ใน production · bucket `evt-ad-media` อยู่ในบัญชี Cloudflare ส่วนตัว (Ahanthrik@gmail.com) ช่วง dev — ย้ายไปบัญชีองค์กรก่อน production
 - CORS ของ R2: แก้ `infra/r2-cors.json` แล้ว `npx wrangler r2 bucket cors set evt-ad-media --file infra/r2-cors.json` (เพิ่มโดเมน Vercel หลัง AD-005)
 - ทุก route ที่แก้ข้อมูลต้องเรียก `audit()` (ส่ง `tx` ถ้าอยู่ใน transaction) · audit ไม่เก็บ IP / อีเมลที่พิมพ์ (เก็บ sha256) / รหัสผ่าน / key
@@ -252,3 +253,4 @@ Test (`apps/web/tests/`, รันด้วย PGlite + migration จริง �
 | 2026-12-11 | Claude (กับ Ahanthrik) | AD-171 ต่อ: เส้นกราฟแบต 4 สี (ฟ้า เสียบสาย+ต่อจอ · เขียว เสียบสาย · ส้ม ต่อจอ · เหลือง ไม่ทั้งสอง · เทา ไม่ทราบ) · `battery-history` ส่ง `dongle` · คำว่า dongle บนหน้าเว็บ/CSV เป็น "ต่อจอ" · AD-172 เมนูย่อยอุปกรณ์: เครื่องในรถ / วิเคราะห์แบตเตอรี่ (`/devices/battery`) · `pnpm test` 226 · E2E devices+roles+home 29 ผ่าน · local: dev server ไม่รับไฟล์ที่แก้ ต้องลบ `.next/dev` แล้ว start ใหม่ | push dev → PR #15 อัปเดตเอง (ไม่มี migration) |
 | 2026-12-11 | Claude (กับ Ahanthrik) | AD-173 วิเคราะห์แบตเจาะลึก (หน้า `/devices/battery`): การ์ด ภาพรวม → เครื่องที่ควรตรวจ → อะไรทำให้แบตลด → ตารางต่อเครื่อง (กดชื่อเปิดกราฟ) · ความเร็วชาร์จนับเฉพาะช่วงเสียบไฟที่แบตไม่ลด · "แบตลดเร็ว" ต้องมี ≥ 3 เครื่องให้เทียบ · `pnpm test` 228 · E2E devices+roles 25 ผ่าน | ต่อได้: เพิ่ม `route_id` ใน log แบตเพื่อแยกตามเส้นทาง · บันทึกเวอร์ชันแอปใน log เพื่อวัดผลหลังอัปเดต |
 | 2026-12-11 | Claude (กับ Ahanthrik) | AD-174 log แบตเก็บ `route_id` + `app_version` (migration `0023`, รันบน DB local แล้ว) · หน้าวิเคราะห์แบต "อะไรทำให้แบตลด" เพิ่มกลุ่มเส้นทาง/เวอร์ชันแอป · `pnpm test` 229 · E2E devices 17 ผ่าน | **รัน migration 0023 บน production ก่อน merge PR #15** · ข้อมูลแยกเส้นทาง/เวอร์ชันเริ่มนับหลัง deploy |
+| 2026-12-14 | Claude (กับ Ahanthrik) | AD-175 พิกัดดิบ (เว็บ `feat/gps-logs` + แอป `feat/gps-logs` จาก `feat/link-poll-3min`): migration `0024` (รันบน DB local แล้ว) · ทดสอบ emulator กับเว็บ local: พิกัดทุก 30 วินาที ค้างในเครื่องตอนเว็บล่มแล้วส่งตามครบ 13 จุด · ตำแหน่งล่าสุดขึ้นหน้าอุปกรณ์ · `pnpm test` 236 · E2E devices 17 · unit แอป LocationLogTest 5 | **รัน migration 0024 บน production ก่อน merge** · merge เว็บก่อนแอป (แอปส่งไปเว็บเก่าได้ 404 แล้วเก็บไว้ส่งใหม่) · ลิงก์ "แผนที่" เปิด Google Maps เมื่อผู้ใช้กดเท่านั้น |

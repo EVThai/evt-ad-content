@@ -122,6 +122,20 @@ test("ข้อมูลรถ (AD-160): เลขทะเบียน + งด
   await expect(installs(page).getByRole("row").filter({ hasText: model }).getByTestId("battery")).toHaveAttribute("aria-label", "แบตเตอรี่ 15% กำลังชาร์จ");
   await expect(installs(page).getByRole("row").filter({ hasText: model }).getByTestId("battery")).toHaveText("15% ⚡");
 
+  // พิกัด (AD-175): แอปส่งเป็นชุด → ตำแหน่งล่าสุด + ลิงก์แผนที่ + CSV
+  const at = (minAgo: number) => new Date(Date.now() - minAgo * 60e3).toISOString();
+  const located = await page.request.post("/api/station/device/locations", {
+    headers: { "x-api-key": appKey, "x-device-key": deviceKey },
+    data: { points: [{ at: at(2), lat: 13.7367, lng: 100.5232, accuracy_m: 8 }, { at: at(1), lat: 13.73812, lng: 100.52401, accuracy_m: 6, speed_kmh: 24, route_id: 7 }] },
+  });
+  expect(await located.json()).toEqual({ accepted: 2, rejected: 0 });
+  await page.reload();
+  const where = installs(page).getByRole("row").filter({ hasText: model }).getByTestId("location");
+  await expect(where).toContainText("ตำแหน่ง 13.73812, 100.52401 ±6 ม.");
+  await expect(where.getByRole("link", { name: "แผนที่" })).toHaveAttribute("href", "https://www.google.com/maps/search/?api=1&query=13.73812,100.52401");
+  const [csv] = await Promise.all([page.waitForEvent("download"), where.getByRole("link", { name: "CSV 24 ชม." }).click()]);
+  expect(csv.suggestedFilename()).toMatch(/^locations-[0-9a-f]{8}-1d\.csv$/);
+
   // กลับมาให้บริการ → ป้ายหาย
   expect((await app("/device/status", { out_of_service: false })).ok()).toBe(true);
   await page.reload();

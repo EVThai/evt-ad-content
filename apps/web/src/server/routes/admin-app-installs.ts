@@ -9,6 +9,7 @@ import { audit, diffChanges } from "../audit";
 import { canAccessProject, requireAdmin, type AdminEnv, type SessionUser } from "../auth";
 import { isOutdated } from "../app-version";
 import { BATTERY_PERIODS, batteryAnalysis, batteryDailyCsv, batteryHistory, batteryInsights } from "../battery";
+import { locationCsv, locationDays, locationTrack } from "../location";
 
 /** ช่วงวิเคราะห์แบต 1 / 7 / 30 วัน — ค่าอื่น = 7 */
 export const batteryDays = (v: string | undefined) => ((BATTERY_PERIODS as readonly number[]).includes(Number(v)) ? Number(v) : 7);
@@ -53,6 +54,11 @@ export type AppInstallItem = {
   updateReadyCode: number | null;
   updateError: string | null;
   appUpdateAt: string | null;
+  /** ตำแหน่งล่าสุด (AD-175) — องศา WGS84 · ความแม่นยำเป็นเมตร */
+  locationLat: number | null;
+  locationLng: number | null;
+  locationAccuracyM: number | null;
+  locationAt: string | null;
 };
 
 
@@ -100,6 +106,10 @@ export async function listAppInstalls(u: SessionUser, db: Db = getDb(), now = ne
     updateReadyCode: i.updateReadyCode,
     updateError: i.updateError,
     appUpdateAt: i.appUpdateAt?.toISOString() ?? null,
+    locationLat: i.locationLat,
+    locationLng: i.locationLng,
+    locationAccuracyM: i.locationAccuracyM,
+    locationAt: i.locationAt?.toISOString() ?? null,
   }));
 }
 
@@ -140,6 +150,27 @@ export const adminAppInstallRoutes = new Hono<AdminEnv>()
     if (!cur) return c.json({ error: "not_found" }, 404);
     const d = Number(c.req.query("days"));
     return c.json(await batteryHistory(cur.id, (BATTERY_PERIODS as readonly number[]).includes(d) ? d : 1));
+  })
+
+  // พิกัดของเครื่อง (AD-175) — ?days=1|7 · JSON สำหรับหน้าเว็บ · CSV ส่งออก (บันทึกการใช้งาน)
+  .get("/:id/locations", async (c) => {
+    const cur = await findVisible(c.get("user"), c.req.param("id"));
+    if (!cur) return c.json({ error: "not_found" }, 404);
+    const days = locationDays(c.req.query("days"));
+    const rows = await locationTrack(cur.id, days);
+    return c.json({ days, points: rows.map((r) => ({ ...r, at: r.at.toISOString() })) });
+  })
+  .get("/:id/locations.csv", async (c) => {
+    const me = c.get("user");
+    const cur = await findVisible(me, c.req.param("id"));
+    if (!cur) return c.json({ error: "not_found" }, 404);
+    const days = locationDays(c.req.query("days"));
+    const rows = await locationTrack(cur.id, days);
+    await audit({ userId: me.id, action: "export", entity: "app_install", entityId: cur.id, ...installCtx(cur), detail: `ส่งออกพิกัด ${days} วัน · ${rows.length} จุด` });
+    c.header("Content-Type", "text/csv; charset=utf-8");
+    c.header("Content-Disposition", `attachment; filename="locations-${cur.installId.slice(0, 8)}-${days}d.csv"`);
+    c.header("Cache-Control", "no-store");
+    return c.body(locationCsv(rows));
   })
 
   // สั่งอัพเดตโฆษณาทุกเครื่องที่เห็น (เลือกโครงการได้ ?project=) — เครื่องทำภายใน ~1 นาทีตอนแอปเปิดอยู่

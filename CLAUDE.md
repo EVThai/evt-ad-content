@@ -8,5 +8,5 @@
 - **ก่อนเปิด PR เข้า `main` ทุกครั้ง ต้องรัน Playwright E2E (`pnpm --filter @evt/ad-web e2e`) ให้ผ่าน** — hook `.claude/hooks/e2e-before-pr.mjs` รันให้อัตโนมัติและบล็อก `gh pr create` ถ้าไม่ผ่าน · PR ที่มี migration ต้องรัน migration บน production ก่อน merge
 - กฎว่าคอนเทนต์ไหนขึ้นที่ไหน: `apps/web/src/server/manifest.ts` — แก้แล้วต้องรัน `pnpm test` (`apps/web/tests/manifest.test.mts`)
 - ข้อมูลโครงการ/สาย/ป้าย เป็นของ evt-fleet-mangement — ห้ามแก้ที่นี่
-- PDPA: ห้ามเก็บข้อมูลผู้โดยสาร/พิกัดดิบ/ผู้ติดต่อผู้ลงโฆษณา · ห้ามส่งข้อมูลส่วนบุคคลออกนอกองค์กร
+- PDPA: ห้ามเก็บข้อมูลผู้โดยสาร/ผู้ติดต่อผู้ลงโฆษณา · ห้ามส่งข้อมูลส่วนบุคคลออกนอกองค์กร · พิกัดดิบของรถเก็บได้ (Ahanthrik ยืนยัน 2026-12-14, AD-175) เก็บ 7 วัน (`server/location.ts`)
 - หน่วยทั้งหมดเป็น metric

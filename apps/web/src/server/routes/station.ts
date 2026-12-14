@@ -11,6 +11,7 @@ import { activeEmergencies, announcementStyles, buildStationAds } from "../manif
 import { audit } from "../audit";
 import { PLAY_LOG_MAX_AGE_DAYS } from "../play-retention";
 import { maybeLogBattery, parseBatteryExtras } from "../battery";
+import { locationBatchSchema, saveLocations } from "../location";
 import { latestAppRelease } from "./admin-app-releases";
 import { storage } from "../r2";
 
@@ -373,6 +374,19 @@ export const stationRoutes = new Hono()
     }
     if (values.length) await db.insert(schema.appPlayLogs).values(values).onConflictDoNothing();
     return c.json({ accepted: values.length, rejected });
+  })
+
+  // พิกัดดิบ (AD-175): แอปเก็บทุก ~30 วินาทีขณะเปิดเส้นทาง แล้วส่งเป็นชุด (สูงสุด 500 จุด) · ส่งซ้ำได้ (เครื่อง+เวลาเดิม ข้าม)
+  .post("/device/locations", async (c) => {
+    const key = c.req.header("x-device-key");
+    if (!key || key.length < 20) return c.json(unauthorized, 401);
+    const db = getDb();
+    const [d] = await db.select().from(schema.appInstalls).where(eq(schema.appInstalls.deviceKeyHash, sha256Hex(key))).limit(1);
+    if (!d) return c.json({ error: "unregistered", message: "ไม่พบเครื่องนี้ — ลงทะเบียนใหม่" }, 401);
+    if (d.disabledAt) return c.json(disabled, 403);
+    const parsed = locationBatchSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: "invalid_body", message: parsed.error.issues.slice(0, 3).map((i) => `${i.path.join(".")}: ${i.message}`).join(" · ") }, 400);
+    return c.json(await saveLocations(db, d, parsed.data.points));
   })
 
   // แอปถามทุก 3 นาที (StationAnnouncer LINK_POLL_MS): ส่งโครงการ/เส้นทางที่เปิดอยู่มา (x-project-code, x-route-id) ได้คำสั่งกลับไป

@@ -482,6 +482,33 @@ function Battery({ install: i, onOpen }: { install: AppInstallItem; onOpen: () =
   );
 }
 
+/** ตำแหน่งล่าสุด (AD-175): พิกัด + ความแม่นยำ + เวลา · เปิดแผนที่ (แท็บใหม่ ผู้ใช้กดเอง) · CSV พิกัด 24 ชม. / 7 วัน */
+function Location({ install: i }: { install: AppInstallItem }) {
+  if (i.locationLat === null || i.locationLng === null) return null;
+  const ll = `${i.locationLat.toFixed(5)}, ${i.locationLng.toFixed(5)}`;
+  const link = "underline decoration-gray-300 underline-offset-2 hover:text-gray-900 hover:decoration-gray-700";
+  return (
+    <div className="mt-1 text-xs text-gray-600" data-testid="location">
+      <div className="tabular-nums" title={i.locationAt ? `ณ ${fmt(i.locationAt)}` : undefined}>
+        ตำแหน่ง {ll}
+        {i.locationAccuracyM !== null && <span className="whitespace-nowrap text-gray-400"> ±{Math.round(i.locationAccuracyM)} ม.</span>}
+      </div>
+      <div className="flex flex-wrap gap-x-2">
+        {i.locationAt && <span className="text-gray-400">{fmt(i.locationAt)}</span>}
+        <a className={link} href={`https://www.google.com/maps/search/?api=1&query=${i.locationLat},${i.locationLng}`} target="_blank" rel="noopener noreferrer">
+          แผนที่
+        </a>
+        <a className={link} href={`/api/admin/app-installs/${i.id}/locations.csv?days=1`}>
+          CSV 24 ชม.
+        </a>
+        <a className={link} href={`/api/admin/app-installs/${i.id}/locations.csv?days=7`}>
+          7 วัน
+        </a>
+      </div>
+    </div>
+  );
+}
+
 function InstallRow({
   install: i,
   projects,
@@ -582,6 +609,7 @@ function InstallRow({
           <div className={`mt-1 text-xs ${i.silent && !i.disabled ? "text-amber-700" : "text-gray-500"}`}>ล่าสุด {fmt(i.lastSeenAt)}</div>
           <Battery install={i} onOpen={() => setChart(true)} />
           {chart && <BatteryChartDialog install={i} name={i.label ?? i.plateNumber ?? i.model ?? "เครื่อง"} onClose={() => setChart(false)} />}
+          <Location install={i} />
           <div className="mt-1 text-xs text-gray-600" title={i.projectName ?? undefined}>
             {i.projectCode ?? "—"}
             {i.currentRouteId != null && ` · ${routeName.get(i.currentRouteId) ?? `เส้นทาง ${i.currentRouteId}`}`} · โฆษณา {i.lastAdCount ?? 0}

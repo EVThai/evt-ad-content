@@ -1,7 +1,7 @@
 // โครงสร้างฐานข้อมูล evt-ad-content (Supabase Postgres)
 // - ข้อมูลโครงการ/สาย/ป้าย เป็น "สำเนาอ้างอิง" sync จาก Station API ของ evt-fleet-mangement — ห้ามแก้ที่นี่
 // - ไฟล์สื่อเก็บใน Cloudflare R2 — ตารางนี้เก็บแค่ object key + metadata
-// - PDPA: เก็บข้อมูลส่วนบุคคลให้น้อยที่สุด (บัญชีผู้ใช้หลังบ้านเท่านั้น) · ไม่เก็บพิกัดดิบของรถ/ผู้โดยสาร
+// - PDPA: เก็บข้อมูลส่วนบุคคลให้น้อยที่สุด · ไม่เก็บข้อมูลผู้โดยสาร · พิกัดดิบของรถเก็บได้ตั้งแต่ AD-175 (Ahanthrik ยืนยัน 2026-12-14) เก็บสั้นตาม LOCATION_LOG_RETENTION_DAYS
 import { sql } from "drizzle-orm";
 import {
   bigint,
@@ -420,7 +420,37 @@ export const appInstalls = pgTable("app_installs", {
   appUpdateAt: ts("app_update_at"),
   /** บันทึกแบตลง app_battery_logs ล่าสุดเมื่อไร (AD-170) — บันทึกทุก BATTERY_LOG_EVERY_MIN นาที ไม่ใช่ทุกครั้งที่ถาม */
   batteryLoggedAt: ts("battery_logged_at"),
+  // ─── ตำแหน่งล่าสุด (AD-175) — จุดใหม่สุดที่แอปส่งมา ───
+  locationLat: doublePrecision("location_lat"),
+  locationLng: doublePrecision("location_lng"),
+  /** ความแม่นยำ (เมตร) */
+  locationAccuracyM: real("location_accuracy_m"),
+  locationAt: ts("location_at"),
 });
+
+/**
+ * พิกัดดิบจากแอป (AD-175) — ทุก ~30 วินาทีขณะเปิดเส้นทาง ส่งเป็นชุดพร้อมรอบถามสถานะ · เก็บ LOCATION_LOG_RETENTION_DAYS วัน
+ * องศาทศนิยม WGS84 · ความเร็ว km/h · ทิศ 0–360° · ลบเครื่องออกจากรายการ = พิกัดหายด้วย
+ */
+export const appLocationLogs = pgTable(
+  "app_location_logs",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    appInstallId: uuid("app_install_id")
+      .notNull()
+      .references(() => appInstalls.id, { onDelete: "cascade" }),
+    /** เวลาที่ได้พิกัด (จากเครื่อง) */
+    at: ts("at").notNull(),
+    lat: doublePrecision("lat").notNull(),
+    lng: doublePrecision("lng").notNull(),
+    accuracyM: real("accuracy_m"),
+    speedKmh: real("speed_kmh"),
+    bearing: real("bearing"),
+    /** เส้นทางที่เปิดอยู่ตอนได้พิกัด */
+    routeId: integer("route_id"),
+  },
+  (t) => [uniqueIndex("app_location_logs_install_at_idx").on(t.appInstallId, t.at), index("app_location_logs_at_idx").on(t.at)],
+);
 
 /**
  * ประวัติแบตเตอรี่โทรศัพท์ (AD-170) — ทุก ~5 นาทีขณะเปิดแอป เก็บ 30 วัน · ใช้ดูแนวโน้มและหาวิธีประหยัดแบต

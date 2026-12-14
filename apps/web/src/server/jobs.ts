@@ -4,6 +4,7 @@ import { getDb, schema as s } from "@evt/ad-db";
 import { ensureProjectAdvertiser } from "./advertisers";
 import { purgeAuditLogs } from "./audit";
 import { purgeBattery, rollupBattery } from "./battery";
+import { purgeLocations } from "./location";
 import { mediaInUse } from "./manifest";
 import { PLAY_LOG_MAX_AGE_DAYS, PLAY_LOG_RETENTION_DAYS } from "./play-retention";
 import { storage } from "./r2";
@@ -110,9 +111,10 @@ export async function purge() {
   const logs = await db.execute(sql`delete from play_logs where started_at < ${keep}`);
   const appLogs = await db.execute(sql`delete from app_play_logs where started_at < ${keep}`);
   const batteryLogs = await purgeBattery(db);
+  const locationLogs = await purgeLocations(db);
   const sessions = await db.execute(sql`delete from sessions where expires_at < now()`);
   const auditLogs = await purgeAuditLogs(db);
-  return { playLogs: logs.rowCount ?? 0, appPlayLogs: appLogs.rowCount ?? 0, batteryLogs, sessions: sessions.rowCount ?? 0, auditLogs };
+  return { playLogs: logs.rowCount ?? 0, appPlayLogs: appLogs.rowCount ?? 0, batteryLogs, locationLogs, sessions: sessions.rowCount ?? 0, auditLogs };
 }
 
 /** ลบ object ใน R2 ที่ไม่ใช้แล้ว (AD-403) — แถว media_assets ยังอยู่ แค่บันทึก purged_at
