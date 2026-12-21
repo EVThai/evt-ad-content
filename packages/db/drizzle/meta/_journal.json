@@ -169,6 +169,20 @@
       "when": 1796980529509,
       "tag": "0023_battery_log_route_version",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797220921099,
+      "tag": "0024_location_logs",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797838393959,
+      "tag": "0025_music_tracks",
+      "breakpoints": true
     }
   ]
 }

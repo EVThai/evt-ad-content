@@ -2,7 +2,7 @@
 import { expect, test } from "@playwright/test";
 import { authFile, type E2eRole } from "./env";
 
-const MENUS = ["แคมเปญ", "อนุมัติโฆษณา", "ผู้ลงโฆษณา / สื่อ", "โครงการ", "อุปกรณ์", "ประกาศ", "รายงาน", "บันทึกการใช้งาน"] as const;
+const MENUS = ["แคมเปญ", "อนุมัติโฆษณา", "ผู้ลงโฆษณา / สื่อ", "โครงการ", "อุปกรณ์", "ประกาศ", "เพลง", "รายงาน", "บันทึกการใช้งาน"] as const;
 const SEES: Record<E2eRole, readonly (typeof MENUS)[number][]> = {
   admin: MENUS,
   sales: ["แคมเปญ", "ผู้ลงโฆษณา / สื่อ", "รายงาน"],
@@ -16,6 +16,7 @@ const HREF: Record<(typeof MENUS)[number], string> = {
   โครงการ: "/projects",
   อุปกรณ์: "/devices",
   ประกาศ: "/emergency",
+  เพลง: "/music",
   รายงาน: "/reports",
   บันทึกการใช้งาน: "/audit",
 };

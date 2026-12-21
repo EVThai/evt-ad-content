@@ -11,6 +11,9 @@ import { activeEmergencies, announcementStyles, buildStationAds } from "../manif
 import { audit } from "../audit";
 import { PLAY_LOG_MAX_AGE_DAYS } from "../play-retention";
 import { maybeLogBattery, parseBatteryExtras } from "../battery";
+import { locationBatchSchema, saveLocations } from "../location";
+import { boardBuses, boardProject, boardProjects } from "../board";
+import { buildMusicPlaylist } from "../music";
 import { latestAppRelease } from "./admin-app-releases";
 import { storage } from "../r2";
 
@@ -163,6 +166,59 @@ export const stationRoutes = new Hono()
         end_date: a.endDate,
       })),
     });
+  })
+
+  // ─── เพลงพื้นหลัง (AD-177) — ทั้ง StationAnnouncer และ StationBoard ───
+  // เล่นตอนไม่มีโฆษณาหรือโฆษณาไม่มีเสียง · tracks: [] = โครงการไม่มีเพลง (ห้ามตอบ [] ตอนระบบมีปัญหา — error = 500)
+  // media_url คงที่ตราบใดไฟล์ไม่เปลี่ยน (v = sha256 12 ตัวแรก) — แอปใช้ URL/sha256 ตัดสินว่าต้องโหลดใหม่ไหม
+  .get("/projects/:code/music", async (c) => {
+    const code = c.req.param("code");
+    if (!(await projectExists(code))) return c.json(notFound, 404);
+    if (await installDisabled(c.req.header("x-device-id"))) return c.json(disabled, 403);
+    const tracks = await buildMusicPlaylist(getDb(), code);
+    const base = `${new URL(c.req.url).origin}/api/station/projects/${encodeURIComponent(code)}/music`;
+    c.header("Cache-Control", "private, no-cache");
+    return c.json({
+      project_code: code,
+      tracks: tracks.map((t) => ({
+        track_id: t.trackId,
+        title: t.title,
+        mime: t.mime,
+        bytes: t.bytes,
+        sha256: t.sha256,
+        duration_ms: t.durationMs,
+        gain_db: t.gainDb,
+        media_url: `${base}/${t.trackId}/file?v=${t.sha256.slice(0, 12)}`,
+      })),
+    });
+  })
+
+  // ไฟล์เพลง — โหลดได้เฉพาะเพลงที่อยู่ใน playlist ปัจจุบันของโครงการ · redirect ไป R2 presigned URL
+  .get("/projects/:code/music/:trackId/file", async (c) => {
+    const id = c.req.param("trackId").toLowerCase();
+    if (!/^[0-9a-f-]{36}$/.test(id)) return c.json({ error: "not_found" }, 404);
+    const t = (await buildMusicPlaylist(getDb(), c.req.param("code"))).find((x) => x.trackId === id);
+    if (!t) return c.json({ error: "not_found" }, 404);
+    return c.redirect(await storage.presignDownload(t.r2Key), 302);
+  })
+
+  // ─── จอป้ายสถานี (แอป StationBoard) ───
+  // เลือกโครงการ/ป้ายในแอป แล้วดึงพิกัดรถของโครงการทุก ~15 วินาที แอปคำนวณเวลาถึง/เวลาออกเอง
+  .get("/board/projects", async (c) => {
+    c.header("Cache-Control", "private, no-cache");
+    return c.json(await boardProjects());
+  })
+  .get("/board/projects/:code", async (c) => {
+    const p = await boardProject(c.req.param("code"));
+    if (!p) return c.json(notFound, 404);
+    c.header("Cache-Control", "private, no-cache");
+    return c.json(p);
+  })
+  .get("/board/projects/:code/buses", async (c) => {
+    const code = c.req.param("code");
+    if (!(await projectExists(code))) return c.json(notFound, 404);
+    c.header("Cache-Control", "no-store");
+    return c.json({ project_code: code, generated_at: new Date().toISOString(), buses: await boardBuses(code) });
   })
 
   // ─── ลงทะเบียนเครื่อง + สถานะ (AD-134) ───
@@ -373,6 +429,19 @@ export const stationRoutes = new Hono()
     }
     if (values.length) await db.insert(schema.appPlayLogs).values(values).onConflictDoNothing();
     return c.json({ accepted: values.length, rejected });
+  })
+
+  // พิกัดดิบ (AD-175): แอปเก็บทุก ~30 วินาทีขณะเปิดเส้นทาง แล้วส่งเป็นชุด (สูงสุด 500 จุด) · ส่งซ้ำได้ (เครื่อง+เวลาเดิม ข้าม)
+  .post("/device/locations", async (c) => {
+    const key = c.req.header("x-device-key");
+    if (!key || key.length < 20) return c.json(unauthorized, 401);
+    const db = getDb();
+    const [d] = await db.select().from(schema.appInstalls).where(eq(schema.appInstalls.deviceKeyHash, sha256Hex(key))).limit(1);
+    if (!d) return c.json({ error: "unregistered", message: "ไม่พบเครื่องนี้ — ลงทะเบียนใหม่" }, 401);
+    if (d.disabledAt) return c.json(disabled, 403);
+    const parsed = locationBatchSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: "invalid_body", message: parsed.error.issues.slice(0, 3).map((i) => `${i.path.join(".")}: ${i.message}`).join(" · ") }, 400);
+    return c.json(await saveLocations(db, d, parsed.data.points));
   })
 
   // แอปถามทุก 3 นาที (StationAnnouncer LINK_POLL_MS): ส่งโครงการ/เส้นทางที่เปิดอยู่มา (x-project-code, x-route-id) ได้คำสั่งกลับไป

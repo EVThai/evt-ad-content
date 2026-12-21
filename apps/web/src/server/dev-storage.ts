@@ -35,7 +35,17 @@ export async function devDelete(key: string) {
   if (f) await rm(f, { force: true });
 }
 
-const MIME: Record<string, string> = { mp4: "video/mp4", jpg: "image/jpeg", png: "image/png", webp: "image/webp", apk: "application/vnd.android.package-archive" };
+const MIME: Record<string, string> = {
+  mp4: "video/mp4",
+  jpg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  apk: "application/vnd.android.package-archive",
+  // เพลงพื้นหลัง (AD-177)
+  mp3: "audio/mpeg",
+  m4a: "audio/mp4",
+  aac: "audio/aac",
+};
 
 /** PUT = browser อัปโหลด · GET = ดูตัวอย่าง/อุปกรณ์ดาวน์โหลด */
 export const devStorageRoutes = new Hono()

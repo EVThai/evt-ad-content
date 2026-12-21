@@ -13,6 +13,7 @@ import { adminDeviceRoutes } from "./routes/admin-devices";
 import { adminEmergencyRoutes } from "./routes/admin-emergency";
 import { adminTargetRoutes } from "./routes/admin-targets";
 import { adminMediaRoutes } from "./routes/admin-media";
+import { adminMusicRoutes } from "./routes/admin-music";
 import { adminProjectRoutes } from "./routes/admin-projects";
 import { adminReportRoutes } from "./routes/admin-reports";
 import { adminAuditRoutes } from "./routes/admin-audit";
@@ -53,6 +54,7 @@ export const app = new Hono()
   .route("/admin/devices", adminDeviceRoutes)
   .route("/admin/emergency", adminEmergencyRoutes)
   .route("/admin/media", adminMediaRoutes)
+  .route("/admin/music", adminMusicRoutes)
   .route("/admin/projects", adminProjectRoutes)
   .route("/admin/reports", adminReportRoutes)
   .route("/admin/audit", adminAuditRoutes)
