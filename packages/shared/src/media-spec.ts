@@ -51,3 +51,23 @@ export function mediaSpecProblems(kind: MediaKind, m: MediaMeta): string[] {
   }
   return out;
 }
+
+/**
+ * เพลงพื้นหลัง (AD-177) — อัปโหลดได้เฉพาะหน้า "เพลง" ไม่ใช่คลังสื่อของผู้ลงโฆษณา (โฆษณายังไม่มีไฟล์เสียงล้วน — AD-122)
+ * ความยาวอ่านจาก <audio> ใน browser แล้วตรวจซ้ำที่ API
+ */
+export const MUSIC_LIMITS = {
+  mimes: ["audio/mpeg", "audio/mp4", "audio/aac"],
+  maxBytes: 30 * 1024 * 1024,
+  maxDurationMs: 20 * 60_000,
+} as const;
+
+/** ข้อความภาษาไทยของทุกข้อที่ไม่ผ่าน · [] = ผ่าน */
+export function musicSpecProblems(m: { mime: string; bytes: number; durationMs: number | null }): string[] {
+  const out: string[] = [];
+  if (!(MUSIC_LIMITS.mimes as readonly string[]).includes(m.mime)) out.push("รองรับเฉพาะ MP3, M4A หรือ AAC");
+  if (m.bytes > MUSIC_LIMITS.maxBytes) out.push(`ไฟล์ใหญ่เกิน ${MUSIC_LIMITS.maxBytes / 1024 / 1024} MB`);
+  if (m.durationMs == null || m.durationMs <= 0) out.push("อ่านความยาวเพลงไม่ได้ — ตรวจว่าไฟล์เปิดเล่นได้");
+  else if (m.durationMs > MUSIC_LIMITS.maxDurationMs) out.push(`ยาวเกิน ${MUSIC_LIMITS.maxDurationMs / 60_000} นาที (ไฟล์นี้ ${(m.durationMs / 60_000).toFixed(1)} นาที)`);
+  return out;
+}

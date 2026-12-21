@@ -16,6 +16,7 @@ import { currentOccurrence } from "./announcement-schedule";
 import { sha256Hex } from "./crypto";
 import { dateRange } from "./campaigns";
 import type { DeviceRow } from "./device-auth";
+import { musicMediaInUse } from "./music";
 
 const s = schema;
 
@@ -325,8 +326,9 @@ function finalizeManifest(device: DeviceRow, items: ManifestItem[], emergencies:
   return { manifest, etag };
 }
 
-// ใช้ในงานอื่น (เช่น ลบสื่อ) — มีแคมเปญที่ยังใช้งานสื่อนี้อยู่ไหม
+// ใช้ในงานอื่น (เช่น ลบสื่อ, purge-media) — มีแคมเปญที่ยังใช้งานสื่อนี้อยู่ไหม หรือเป็นไฟล์ของเพลงที่ยังไม่ลบ (AD-177)
 export async function mediaInUse(db: Db, mediaId: string) {
+  if (await musicMediaInUse(db, mediaId)) return true;
   const r = await db
     .select({ id: s.creatives.id })
     .from(s.creatives)

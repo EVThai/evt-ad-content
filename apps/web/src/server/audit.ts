@@ -37,6 +37,7 @@ export const AUDIT_ENTITIES = [
   "app_api_key",
   "app_install",
   "app_release",
+  "music_track",
   "report",
   "audit",
 ] as const;

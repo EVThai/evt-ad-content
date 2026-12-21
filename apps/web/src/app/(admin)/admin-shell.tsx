@@ -21,6 +21,7 @@ import {
   FaHistory,
   FaKey,
   FaMapMarkedAlt,
+  FaMusic,
   FaSignOutAlt,
   FaTimes,
   FaTv,
@@ -35,6 +36,7 @@ const ICONS: Record<string, IconType> = {
   projects: FaMapMarkedAlt,
   devices: FaTv,
   emergency: FaBroadcastTower,
+  music: FaMusic,
   reports: FaChartBar,
   audit: FaHistory,
 };

@@ -9,6 +9,7 @@ import { advertiserScope, getAdvertiser } from "../advertisers";
 import { audit } from "../audit";
 import { requireAdmin, type AdminEnv, type SessionUser } from "../auth";
 import { mediaInUse } from "../manifest";
+import { notMusicMedia } from "../music";
 import { storage } from "../r2";
 
 /** สเปกไฟล์อยู่ที่ packages/shared/src/media-spec.ts (ใช้ร่วมกับ browser) */
@@ -39,10 +40,24 @@ const EXT: Record<string, string> = {
 
 const s = schema;
 
-/** สื่ออยู่ภายใต้ผู้ลงโฆษณา (AD-124) — project_admin เห็นเฉพาะสื่อของผู้ลงโฆษณาของโครงการตัวเอง · role อื่นเห็นทั้งหมด */
+/** key ของไฟล์ใน R2: media/YYYY/MM/<id>.<ext> (dev storage รองรับรูปแบบนี้) — ใช้ร่วมกับเพลง (AD-177) */
+export function mediaR2Key(id: string, mime: string, now = new Date()) {
+  return `media/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/${id}.${EXT[mime]}`;
+}
+
+/** ตรวจว่าไฟล์ขึ้น R2 ครบ (ขนาดตรงกับที่แจ้งตอนขอ URL) · null = ผ่าน · ใช้ร่วมกับเพลง (AD-177) */
+export async function uploadProblem(key: string, bytes: number) {
+  const head = await storage.headObject(key);
+  if (!head) return { error: "not_uploaded", message: "ยังไม่พบไฟล์ใน R2 — อัปโหลดไม่สำเร็จ" } as const;
+  if (head.bytes !== bytes) return { error: "size_mismatch", message: `ขนาดไฟล์ใน R2 (${head.bytes} bytes) ไม่ตรงกับที่แจ้ง (${bytes} bytes)` } as const;
+  return null;
+}
+
+/** สื่ออยู่ภายใต้ผู้ลงโฆษณา (AD-124) — project_admin เห็นเฉพาะสื่อของผู้ลงโฆษณาของโครงการตัวเอง · role อื่นเห็นทั้งหมด
+ * ไฟล์เพลง (AD-177) ไม่ใช่สื่อของผู้ลงโฆษณา — ไม่แสดง/แก้/ลบผ่านคลังสื่อ (จัดการที่หน้า "เพลง") */
 const ownScope = (u: SessionUser) => {
   const scope = advertiserScope(u);
-  return scope ? inArray(s.mediaAssets.advertiserId, getDb().select({ id: s.advertisers.id }).from(s.advertisers).where(scope)) : undefined;
+  return and(notMusicMedia(), scope ? inArray(s.mediaAssets.advertiserId, getDb().select({ id: s.advertisers.id }).from(s.advertisers).where(scope)) : undefined);
 };
 
 export type MediaListItem = {
@@ -116,7 +131,7 @@ export const adminMediaRoutes = new Hono<AdminEnv>()
 
     const id = randomUUID();
     const now = new Date();
-    const key = `media/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/${id}.${EXT[b.mime]}`;
+    const key = mediaR2Key(id, b.mime, now);
     // ขอ URL ก่อนบันทึก — ถ้าที่เก็บไฟล์ใช้ไม่ได้ จะไม่มีแถว "อัปโหลดไม่เสร็จ" ค้าง
     const uploadUrl = await storage.presignUpload(key, b.mime);
     await getDb().insert(s.mediaAssets).values({
@@ -179,13 +194,11 @@ export const adminMediaRoutes = new Hono<AdminEnv>()
     const [m] = await db
       .select()
       .from(s.mediaAssets)
-      .where(and(eq(s.mediaAssets.id, c.req.param("id")), eq(s.mediaAssets.uploadedBy, me.id), isNull(s.mediaAssets.sha256), isNull(s.mediaAssets.deletedAt)))
+      .where(and(eq(s.mediaAssets.id, c.req.param("id")), eq(s.mediaAssets.uploadedBy, me.id), isNull(s.mediaAssets.sha256), isNull(s.mediaAssets.deletedAt), notMusicMedia()))
       .limit(1);
     if (!m) return c.json({ error: "not_found" }, 404);
-    const head = await storage.headObject(m.r2Key);
-    if (!head) return c.json({ error: "not_uploaded", message: "ยังไม่พบไฟล์ใน R2 — อัปโหลดไม่สำเร็จ" }, 409);
-    if (head.bytes !== m.bytes)
-      return c.json({ error: "size_mismatch", message: `ขนาดไฟล์ใน R2 (${head.bytes} bytes) ไม่ตรงกับที่แจ้ง (${m.bytes} bytes)` }, 409);
+    const problem = await uploadProblem(m.r2Key, m.bytes);
+    if (problem) return c.json(problem, 409);
     await db.update(s.mediaAssets).set({ sha256: body.data.sha256 }).where(eq(s.mediaAssets.id, m.id));
     await audit({ userId: me.id, action: "update", entity: "media", entityId: m.id, ...(await mediaCtx(m)), detail: "อัปโหลดเสร็จ (ตรวจขนาดใน R2 + บันทึก sha256)" });
     return c.json({ ok: true });

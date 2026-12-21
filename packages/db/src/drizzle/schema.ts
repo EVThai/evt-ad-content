@@ -325,6 +325,40 @@ export const creatives = pgTable(
   (t) => [index("creatives_campaign_idx").on(t.campaignId)],
 );
 
+// ─── เพลงพื้นหลัง (AD-177) ─────────────────────────────────────────────────
+/**
+ * เพลงที่แอป StationAnnouncer/StationBoard เล่นตอนไม่มีโฆษณาหรือโฆษณาไม่มีเสียง — ของระบบ ไม่ใช่ของผู้ลงโฆษณา
+ * (media_assets.advertiser_id = null) · license_note บังคับ: เปิดเพลงบนรถ/ที่ป้าย = เผยแพร่ต่อสาธารณะ ต้องมีสิทธิ์
+ */
+export const musicTracks = pgTable("music_tracks", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  mediaId: uuid("media_id")
+    .notNull()
+    .references(() => mediaAssets.id),
+  title: text("title").notNull(),
+  /** ที่มาของสิทธิ์เปิดในที่สาธารณะ เช่น "royalty-free จาก X license #..." */
+  licenseNote: text("license_note").notNull(),
+  createdBy: uuid("created_by").references(() => users.id),
+  createdAt: createdAt(),
+  /** ลบแบบ soft — ไม่อยู่ใน playlist ของแอปอีก · ไฟล์ถูกลบโดย purge-media หลังลบ media */
+  deletedAt: ts("deleted_at"),
+});
+
+/** playlist ต่อโครงการ — position น้อย = เล่นก่อน */
+export const musicTrackProjects = pgTable(
+  "music_track_projects",
+  {
+    trackId: uuid("track_id")
+      .notNull()
+      .references(() => musicTracks.id, { onDelete: "cascade" }),
+    projectCode: text("project_code")
+      .notNull()
+      .references(() => projectRefs.projectCode),
+    position: integer("position").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.trackId, t.projectCode] }), index("music_track_projects_project_idx").on(t.projectCode, t.position)],
+);
+
 // ─── อุปกรณ์ ──────────────────────────────────────────────────────────────
 /**
  * key ของแอป StationAnnouncer (AD-126) — key เดียวใช้ได้ทุกโครงการ ฝังในแอปตอน build (แอปเลือกโครงการเอง)

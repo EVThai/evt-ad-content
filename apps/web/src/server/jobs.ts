@@ -120,7 +120,7 @@ export async function purge() {
 /** ลบ object ใน R2 ที่ไม่ใช้แล้ว (AD-403) — แถว media_assets ยังอยู่ แค่บันทึก purged_at
  * - สื่อที่ผู้ใช้ลบ (soft) เกิน MEDIA_DELETE_GRACE_DAYS วัน — เผื่อกู้คืนด้วยมือ
  * - อัปโหลดค้าง (ไม่เคย complete) เกิน 1 วัน — ทำเครื่องหมายลบไปด้วย
- * ข้ามสื่อที่ยังมีแคมเปญใช้อยู่ (ไม่ควรเกิด แต่กันไว้) · ทำทีละ MEDIA_PURGE_BATCH แถว ที่เหลือรอรอบถัดไป */
+ * ข้ามสื่อที่ยังมีแคมเปญใช้อยู่ (ไม่ควรเกิด แต่กันไว้) หรือเป็นไฟล์ของเพลงที่ยังไม่ลบ (AD-177, ผ่าน mediaInUse) · ทำทีละ MEDIA_PURGE_BATCH แถว ที่เหลือรอรอบถัดไป */
 export const MEDIA_DELETE_GRACE_DAYS = 7;
 const MEDIA_PURGE_BATCH = 200;
 
