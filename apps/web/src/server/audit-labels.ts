@@ -30,6 +30,7 @@ export const AUDIT_ENTITY_LABELS: Record<string, string> = {
   app_api_key: "key แอป",
   app_release: "เวอร์ชันแอป",
   music_track: "เพลง",
+  music_settings: "ตั้งค่าการเล่นเพลง",
   emergency: "ประกาศ",
   report: "รายงาน",
   audit: "บันทึกการใช้งาน",
@@ -77,6 +78,12 @@ export const AUDIT_FIELD_LABELS: Record<string, string> = {
   licenseNote: "ที่มาของสิทธิ์เปิดเพลง",
   projects: "โครงการ",
   trackIds: "ลำดับเพลง",
+  enabled: "เปิดเพลง",
+  allDevices: "ทุกเครื่อง",
+  installIds: "จอในรถที่เล่นเพลง",
+  defaultVolumePct: "ระดับเสียงเริ่มต้น (%)",
+  hours: "ช่วงเวลาเล่น",
+  playSet: "จำนวนเพลงต่อรอบ / เวลาพัก",
 };
 
 export const actionLabel = (a: string) => AUDIT_ACTION_LABELS[a] ?? a;

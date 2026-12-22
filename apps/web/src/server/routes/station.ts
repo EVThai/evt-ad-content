@@ -13,7 +13,7 @@ import { PLAY_LOG_MAX_AGE_DAYS } from "../play-retention";
 import { maybeLogBattery, parseBatteryExtras } from "../battery";
 import { locationBatchSchema, saveLocations } from "../location";
 import { boardBuses, boardProject, boardProjects } from "../board";
-import { buildMusicPlaylist } from "../music";
+import { buildMusicPlayback, buildMusicPlaylist } from "../music";
 import { latestAppRelease } from "./admin-app-releases";
 import { storage } from "../r2";
 
@@ -175,11 +175,15 @@ export const stationRoutes = new Hono()
     const code = c.req.param("code");
     if (!(await projectExists(code))) return c.json(notFound, 404);
     if (await installDisabled(c.req.header("x-device-id"))) return c.json(disabled, 403);
-    const tracks = await buildMusicPlaylist(getDb(), code);
+    // playback (AD-178): ตั้งค่าการเล่นจากหน้า /music · enabled คิดต่อเครื่องจาก x-device-id (ไม่ส่ง = จอป้าย ตามสวิตช์โครงการ)
+    // tracks ส่งเหมือนเดิมแม้ enabled = false — เครื่องเก็บไฟล์ไว้ แค่ไม่เล่น
+    const deviceId = c.req.header("x-device-id")?.trim() || null;
+    const [tracks, playback] = await Promise.all([buildMusicPlaylist(getDb(), code), buildMusicPlayback(getDb(), code, deviceId)]);
     const base = `${new URL(c.req.url).origin}/api/station/projects/${encodeURIComponent(code)}/music`;
     c.header("Cache-Control", "private, no-cache");
     return c.json({
       project_code: code,
+      playback,
       tracks: tracks.map((t) => ({
         track_id: t.trackId,
         title: t.title,
