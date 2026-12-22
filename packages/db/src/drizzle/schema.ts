@@ -359,6 +359,44 @@ export const musicTrackProjects = pgTable(
   (t) => [primaryKey({ columns: [t.trackId, t.projectCode] }), index("music_track_projects_project_idx").on(t.projectCode, t.position)],
 );
 
+/**
+ * ตั้งค่าการเล่นเพลงต่อโครงการ (AD-178) — แอปได้เป็น `playback` ใน GET /api/station/projects/:code/music
+ * ไม่มีแถว = ค่าเริ่มต้น (MUSIC_PLAYBACK_DEFAULTS ใน @evt/ad-shared): เปิด ทุกเครื่อง 50 % ทั้งวัน เล่นต่อเนื่อง
+ */
+export const musicProjectSettings = pgTable("music_project_settings", {
+  projectCode: text("project_code")
+    .primaryKey()
+    .references(() => projectRefs.projectCode),
+  enabled: boolean("enabled").notNull().default(true),
+  /** true = จอในรถทุกเครื่องของโครงการ · false = เฉพาะเครื่องใน music_project_devices */
+  allDevices: boolean("all_devices").notNull().default(true),
+  /** ระดับเสียงเริ่มต้น 0–100 % */
+  defaultVolumePct: smallint("default_volume_pct").notNull().default(50),
+  /** บันทึกระดับเสียงจากเว็บล่าสุดเมื่อไร — แอปใช้ค่าเมื่อเวลานี้เปลี่ยน · null = เว็บยังไม่เคยตั้ง */
+  volumeSetAt: ts("volume_set_at"),
+  /** ช่วงเวลาเล่น (เวลาไทย "HH:MM") 0–4 ช่วง · [] = ทั้งวัน */
+  hours: jsonb("hours").$type<{ start: string; end: string }[]>().notNull().default([]),
+  /** เล่นกี่เพลงแล้วพัก — null ทั้งคู่ = เล่นต่อเนื่อง */
+  tracksPerSet: smallint("tracks_per_set"),
+  restMinutes: smallint("rest_minutes"),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+  updatedBy: uuid("updated_by").references(() => users.id),
+});
+
+/** จอในรถที่เลือกให้เล่นเพลง (ใช้เมื่อ all_devices = false) — ลบเครื่องออกจากรายการ = หายจากที่นี่ด้วย */
+export const musicProjectDevices = pgTable(
+  "music_project_devices",
+  {
+    projectCode: text("project_code")
+      .notNull()
+      .references(() => projectRefs.projectCode),
+    installId: text("install_id")
+      .notNull()
+      .references(() => appInstalls.installId, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.projectCode, t.installId] })],
+);
+
 // ─── อุปกรณ์ ──────────────────────────────────────────────────────────────
 /**
  * key ของแอป StationAnnouncer (AD-126) — key เดียวใช้ได้ทุกโครงการ ฝังในแอปตอน build (แอปเลือกโครงการเอง)

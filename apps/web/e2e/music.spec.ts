@@ -1,6 +1,9 @@
 // เพลงพื้นหลัง (AD-177): อัปโหลด (ความยาว/sha256 อ่านใน browser) · ฟังตัวอย่าง · เลือกโครงการ · เรียงลำดับ · แก้ชื่อ/สิทธิ์ · ลบ
 // ตรวจผลที่แอปได้ผ่าน GET /api/station/projects/:code/music · ผู้ดูแลระบบเท่านั้น (เมนูตามบทบาทอยู่ใน roles.spec.ts)
+// ตั้งค่าการเล่นต่อโครงการ (AD-178): เปิด/ปิด · เลือกจอในรถ · ระดับเสียง · ช่วงเวลา · เล่น N เพลงแล้วพัก → playback ที่แอปได้
+import { randomUUID } from "crypto";
 import { expect, test, type Page } from "@playwright/test";
+import { sql } from "./api";
 import { authFile } from "./env";
 import { uniq } from "./helpers";
 
@@ -22,10 +25,16 @@ const row = (page: Page, title: string) => tracks(page).getByTestId("music-track
 const playlist = (page: Page, code: string) => page.getByTestId(`playlist-${code}`);
 const saved = (page: Page, method: string) => page.waitForResponse((r) => r.request().method() === method && r.url().includes("/api/admin/music/") && r.ok());
 
-async function appMusic(page: Page, code = "CU") {
-  const res = await page.request.get(`/api/station/projects/${code}/music`, { headers: { "x-api-key": appKey } });
+type Playback = { enabled: boolean; default_volume_pct: number; volume_set_at: string | null; hours: { start: string; end: string }[]; tracks_per_set: number | null; rest_minutes: number | null };
+
+async function appMusic(page: Page, code = "CU", deviceId?: string) {
+  const res = await page.request.get(`/api/station/projects/${code}/music`, { headers: { "x-api-key": appKey, ...(deviceId ? { "x-device-id": deviceId } : {}) } });
   expect(res.status()).toBe(200);
-  return (await res.json()) as { project_code: string; tracks: { track_id: string; title: string; mime: string; bytes: number; sha256: string; duration_ms: number; media_url: string }[] };
+  return (await res.json()) as {
+    project_code: string;
+    playback: Playback;
+    tracks: { track_id: string; title: string; mime: string; bytes: number; sha256: string; duration_ms: number; media_url: string }[];
+  };
 }
 
 async function upload(page: Page, title: string, file: string) {
@@ -42,7 +51,11 @@ test("ออก key แอปไว้ตรวจผลที่แอปได
   const res = await page.request.post("/api/admin/app-keys", { data: { label: "E2E music" } });
   expect(res.status()).toBe(201);
   appKey = ((await res.json()) as { apiKey: string }).apiKey;
-  expect(await appMusic(page)).toEqual({ project_code: "CU", tracks: [] });
+  expect(await appMusic(page)).toEqual({
+    project_code: "CU",
+    playback: { enabled: true, default_volume_pct: 50, volume_set_at: null, hours: [], tracks_per_set: null, rest_minutes: null },
+    tracks: [],
+  });
 });
 
 test("อัปโหลดเพลง → ความยาว/ขนาด/ตัวอย่าง · ต้องมีที่มาของสิทธิ์", async ({ page }) => {
@@ -126,6 +139,76 @@ test("แก้ชื่อ/ที่มาของสิทธิ์ · ลบ
 
   await page.goto("/audit?entity=music_track");
   await expect(page.getByRole("row").filter({ hasText: renamed }).first()).toBeVisible();
+});
+
+test("ตั้งค่าการเล่น (AD-178): เลือกจอในรถ · ระดับเสียง · ช่วงเวลา · เล่น N เพลงแล้วพัก → playback ของแอป · ปิดเพลง", async ({ page }) => {
+  // จอในรถของ CU สองเครื่อง (ปกติแอปลงทะเบียนเอง) + เครื่องของ KU ที่ต้องไม่ขึ้นในรายการของ CU
+  const busA = randomUUID();
+  const busB = randomUUID();
+  const nameA = uniq("รถเพลง ก");
+  const nameB = uniq("รถเพลง ข");
+  const nameKu = uniq("รถเพลง KU");
+  await sql("insert into app_installs (install_id, project_code, label) values ($1, 'CU', $2), ($3, 'CU', $4), ($5, 'KU', $6)", [busA, nameA, busB, nameB, randomUUID(), nameKu]);
+
+  await page.goto("/music");
+  const panel = page.getByTestId("music-settings-CU");
+  await expect(panel.getByTestId("music-settings-summary")).toHaveText("เปิด · จอในรถทุกเครื่อง · 50 % · ทั้งวัน · เล่นต่อเนื่อง");
+  // โครงการที่ยังไม่มีเพลงก็ตั้งค่าได้
+  await expect(page.getByTestId("music-settings-KU").getByTestId("music-settings-summary")).toContainText("ยังไม่มีเพลง");
+  await expect(page.getByText("การเปลี่ยนแปลงถึงเครื่องตอนเครื่อง sync เพลงครั้งถัดไป")).toBeVisible();
+  await panel.locator("summary").click();
+
+  await panel.getByRole("radio", { name: "เลือกเครื่อง" }).check();
+  await expect(panel.getByRole("checkbox", { name: nameKu })).toHaveCount(0);
+  await panel.getByRole("checkbox", { name: nameA }).check();
+  await panel.getByLabel(/^ระดับเสียงเริ่มต้น/).fill("70");
+  await expect(panel.getByTestId("music-volume-value")).toHaveText("70 %");
+  await panel.getByRole("button", { name: "เพิ่มช่วงเวลา" }).click();
+  await panel.getByLabel("เริ่ม ช่วงที่ 1").fill("10:00");
+  await panel.getByLabel("สิ้นสุด ช่วงที่ 1").fill("10:00");
+  await panel.getByRole("radio", { name: "เล่นเป็นรอบแล้วพัก" }).check();
+  await panel.getByLabel("จำนวนเพลงต่อรอบ").fill("3");
+  await panel.getByLabel("เวลาพัก (นาที)").fill("10");
+  // ตรวจในหน้าเว็บก่อนส่ง
+  await panel.getByRole("button", { name: "บันทึกการตั้งค่า" }).click();
+  await expect(panel.getByRole("alert")).toContainText("ต้องไม่เท่ากัน");
+  await panel.getByLabel("สิ้นสุด ช่วงที่ 1").fill("14:00");
+  await Promise.all([saved(page, "PUT"), panel.getByRole("button", { name: "บันทึกการตั้งค่า" }).click()]);
+  await expect(panel.getByRole("status")).toContainText("บันทึกแล้ว");
+  await expect(panel.getByTestId("music-settings-summary")).toHaveText("เปิด · จอในรถ 1 เครื่อง · 70 % · 10:00–14:00 · 3 เพลง พัก 10 นาที");
+
+  const a = await appMusic(page, "CU", busA);
+  expect(a.playback).toEqual({ enabled: true, default_volume_pct: 70, volume_set_at: expect.any(String), hours: [{ start: "10:00", end: "14:00" }], tracks_per_set: 3, rest_minutes: 10 });
+  expect(a.tracks.length).toBeGreaterThan(0);
+  const b = await appMusic(page, "CU", busB);
+  expect(b.playback.enabled).toBe(false);
+  // เครื่องที่ไม่ได้เลือกยังได้รายการเพลง (เก็บไฟล์ไว้ แค่ไม่เล่น)
+  expect(b.tracks.length).toBe(a.tracks.length);
+  // จอป้าย (ไม่มี x-device-id) ตามสวิตช์โครงการ
+  expect((await appMusic(page, "CU")).playback.enabled).toBe(true);
+  expect((await appMusic(page, "KU")).playback).toMatchObject({ enabled: true, default_volume_pct: 50, volume_set_at: null });
+
+  // ปิดเพลงของโครงการ → ทุกเครื่องและจอป้ายไม่เล่น · ระดับเสียงไม่ได้เปลี่ยน = ไม่ส่งซ้ำ
+  await page.reload();
+  await panel.locator("summary").click();
+  await expect(panel.getByRole("checkbox", { name: nameA })).toBeChecked();
+  await panel.getByRole("checkbox", { name: "เปิดเพลงในโครงการนี้" }).uncheck();
+  await Promise.all([saved(page, "PUT"), panel.getByRole("button", { name: "บันทึกการตั้งค่า" }).click()]);
+  await expect(panel.getByTestId("music-settings-summary")).toHaveText("ปิดเพลง");
+  for (const id of [busA, busB, undefined]) {
+    const m = await appMusic(page, "CU", id);
+    expect(m.playback.enabled).toBe(false);
+    expect(m.playback.volume_set_at).toBe(a.playback.volume_set_at);
+  }
+
+  // เปิดกลับ ทุกเครื่อง
+  await panel.getByRole("checkbox", { name: "เปิดเพลงในโครงการนี้" }).check();
+  await panel.getByRole("radio", { name: "ทุกเครื่อง" }).check();
+  await Promise.all([saved(page, "PUT"), panel.getByRole("button", { name: "บันทึกการตั้งค่า" }).click()]);
+  expect((await appMusic(page, "CU", busB)).playback.enabled).toBe(true);
+
+  await page.goto("/audit?entity=music_settings");
+  await expect(page.getByRole("row").filter({ hasText: "ตั้งค่าเพลง" }).first()).toBeVisible();
 });
 
 test.describe("ผู้ดูแลโครงการ", () => {

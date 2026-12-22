@@ -1,7 +1,8 @@
 // เพลงพื้นหลัง (AD-177) — แอป StationAnnouncer (บนรถ) และ StationBoard (ที่ป้าย) เล่นตอนไม่มีโฆษณาหรือโฆษณาไม่มีเสียง
 // เพลงเป็นของระบบ (ไม่ใช่ของผู้ลงโฆษณา) — ไฟล์อยู่ใน media_assets (advertiser_id = null) แต่ไม่ขึ้นในคลังสื่อของผู้ลงโฆษณา
 // ใช้ทั้ง API แอป (/api/station/projects/:code/music) และหน้า /music
-import { and, asc, eq, inArray, isNotNull, isNull, notInArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, notInArray, or, sql } from "drizzle-orm";
+import { MUSIC_PLAYBACK_DEFAULTS, type MusicHourWindow } from "@evt/ad-shared";
 import { getDb, schema, type Db } from "@evt/ad-db";
 
 const s = schema;
@@ -116,4 +117,105 @@ export async function nextPosition(db: Pick<Db, "select">, projectCode: string) 
     .from(s.musicTrackProjects)
     .where(eq(s.musicTrackProjects.projectCode, projectCode));
   return Number(r?.top ?? 0) + 1;
+}
+
+// ─── ตั้งค่าการเล่นเพลงต่อโครงการ (AD-178) ───
+
+export type MusicSettings = {
+  projectCode: string;
+  enabled: boolean;
+  allDevices: boolean;
+  defaultVolumePct: number;
+  /** ISO · null = เว็บยังไม่เคยตั้งระดับเสียง */
+  volumeSetAt: string | null;
+  hours: MusicHourWindow[];
+  tracksPerSet: number | null;
+  restMinutes: number | null;
+  /** install_id ของจอในรถที่เลือก (ใช้เมื่อ allDevices = false) */
+  installIds: string[];
+  updatedAt: string | null;
+};
+
+/** ตั้งค่าของหลายโครงการ — โครงการที่ไม่มีแถว = ค่าเริ่มต้น (MUSIC_PLAYBACK_DEFAULTS) */
+export async function getMusicSettings(db: Db, codes: string[]): Promise<Map<string, MusicSettings>> {
+  const out = new Map<string, MusicSettings>();
+  if (!codes.length) return out;
+  const [rows, devices] = await Promise.all([
+    db.select().from(s.musicProjectSettings).where(inArray(s.musicProjectSettings.projectCode, codes)),
+    db.select().from(s.musicProjectDevices).where(inArray(s.musicProjectDevices.projectCode, codes)),
+  ]);
+  for (const code of codes) {
+    const r = rows.find((x) => x.projectCode === code);
+    const d = MUSIC_PLAYBACK_DEFAULTS;
+    out.set(code, {
+      projectCode: code,
+      enabled: r?.enabled ?? d.enabled,
+      allDevices: r?.allDevices ?? d.allDevices,
+      defaultVolumePct: r?.defaultVolumePct ?? d.defaultVolumePct,
+      volumeSetAt: r?.volumeSetAt?.toISOString() ?? d.volumeSetAt,
+      hours: r?.hours ?? d.hours,
+      tracksPerSet: r?.tracksPerSet ?? d.tracksPerSet,
+      restMinutes: r?.restMinutes ?? d.restMinutes,
+      installIds: devices.filter((x) => x.projectCode === code).map((x) => x.installId).sort(),
+      updatedAt: r?.updatedAt.toISOString() ?? null,
+    });
+  }
+  return out;
+}
+
+export type MusicPlayback = {
+  enabled: boolean;
+  default_volume_pct: number;
+  volume_set_at: string | null;
+  hours: MusicHourWindow[];
+  tracks_per_set: number | null;
+  rest_minutes: number | null;
+};
+
+/**
+ * `playback` ที่ส่งให้แอป — enabled = เปิดเพลงของโครงการ และ (ทุกเครื่อง หรือ x-device-id อยู่ในรายการที่เลือก)
+ * ไม่มี installId (จอป้าย StationBoard) = ตามสวิตช์ของโครงการอย่างเดียว
+ */
+export async function buildMusicPlayback(db: Db, projectCode: string, installId: string | null): Promise<MusicPlayback> {
+  const m = (await getMusicSettings(db, [projectCode])).get(projectCode)!;
+  const forDevice = installId === null || m.allDevices || m.installIds.includes(installId.toLowerCase());
+  return {
+    enabled: m.enabled && forDevice,
+    default_volume_pct: m.defaultVolumePct,
+    volume_set_at: m.volumeSetAt,
+    hours: m.hours.map((w) => ({ start: w.start, end: w.end })),
+    tracks_per_set: m.tracksPerSet,
+    rest_minutes: m.restMinutes,
+  };
+}
+
+export type MusicDevice = {
+  installId: string;
+  /** ชื่อเหมือนหน้าอุปกรณ์: ชื่อเครื่อง → เลขทะเบียน → รุ่น → รหัส 8 ตัวแรก */
+  name: string;
+  plateNumber: string | null;
+  model: string | null;
+  disabled: boolean;
+  /** เครื่องที่เลือกไว้แต่ย้ายไปโครงการอื่นแล้ว */
+  otherProject: string | null;
+};
+
+/** จอในรถของโครงการ (โครงการที่กำหนดให้ หรือที่ขอโฆษณาล่าสุด) + เครื่องที่เลือกไว้แต่ย้ายโครงการไปแล้ว ให้เอาออกได้ */
+export async function listMusicDevices(db: Db, projectCode: string, selected: string[] = []): Promise<MusicDevice[]> {
+  const i = s.appInstalls;
+  const owner = sql<string | null>`coalesce(${i.assignedProjectCode}, ${i.projectCode})`;
+  const rows = await db
+    .select({ installId: i.installId, label: i.label, plateNumber: i.plateNumber, model: i.model, disabledAt: i.disabledAt, project: owner })
+    .from(i)
+    .where(selected.length ? or(sql`${owner} = ${projectCode}`, inArray(i.installId, selected)) : sql`${owner} = ${projectCode}`)
+    .orderBy(asc(i.label), asc(i.plateNumber), asc(i.installId))
+    .limit(1000);
+  return rows.map((r) => ({
+    installId: r.installId,
+    name: r.label ?? r.plateNumber ?? r.model ?? r.installId.slice(0, 8),
+    plateNumber: r.plateNumber,
+    model: r.model,
+    disabled: !!r.disabledAt,
+    otherProject: r.project === projectCode ? null : r.project,
+  }));
 }
