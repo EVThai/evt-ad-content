@@ -183,6 +183,13 @@
       "when": 1797838393959,
       "tag": "0025_music_tracks",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797909369230,
+      "tag": "0026_music_settings",
+      "breakpoints": true
     }
   ]
 }

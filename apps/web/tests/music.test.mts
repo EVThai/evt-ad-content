@@ -124,7 +124,11 @@ test("โครงการไม่มีเพลง → 200 tracks: [] · err
   await db.insert(s.projectRefs).values({ projectCode: "EMPTY", name: "ว่าง" });
   const res = await station("/api/station/projects/EMPTY/music");
   assert.equal(res.status, 200);
-  assert.deepEqual(await res.json(), { project_code: "EMPTY", tracks: [] });
+  assert.deepEqual(await res.json(), {
+    project_code: "EMPTY",
+    playback: { enabled: true, default_volume_pct: 50, volume_set_at: null, hours: [], tracks_per_set: null, rest_minutes: null },
+    tracks: [],
+  });
 
   const orig = db.select;
   db.select = (...a: unknown[]) => {
@@ -260,6 +264,160 @@ test("purge-media: ไม่ลบไฟล์ของเพลงที่ย�
   assert.ok(b.purgedAt);
   assert.ok(!objects.has(second.media.r2Key));
   await db.update(s.mediaAssets).set({ deletedAt: null }).where(eq(s.mediaAssets.id, first.media.id));
+});
+
+// ─── ตั้งค่าการเล่นต่อโครงการ (AD-178) ───
+const DEFAULT_PLAYBACK = { enabled: true, default_volume_pct: 50, volume_set_at: null, hours: [], tracks_per_set: null, rest_minutes: null };
+const musicOf = async (code: string, deviceId?: string) => {
+  const res = await station(`/api/station/projects/${code}/music`, deviceId ? { "x-device-id": deviceId } : {});
+  assert.equal(res.status, 200);
+  return (await res.json()) as { project_code: string; playback: Record<string, unknown>; tracks: unknown[] };
+};
+const settingsBody = (o: Record<string, unknown> = {}) => ({
+  enabled: true,
+  allDevices: true,
+  installIds: [] as string[],
+  defaultVolumePct: 50,
+  hours: [] as { start: string; end: string }[],
+  tracksPerSet: null as number | null,
+  restMinutes: null as number | null,
+  ...o,
+});
+const busA = crypto.randomUUID();
+const busB = crypto.randomUUID();
+const busKu = crypto.randomUUID();
+
+test("playback: ไม่มีแถวตั้งค่า = ค่าเริ่มต้น (มี/ไม่มี x-device-id)", async () => {
+  await db.insert(s.projectRefs).values({ projectCode: "SET", name: "ตั้งค่า" });
+  await db.insert(s.appInstalls).values([
+    { installId: busA, projectCode: "SET", label: "รถ 1" },
+    { installId: busB, assignedProjectCode: "SET", projectCode: "KU", plateNumber: "10-1234" },
+    { installId: busKu, projectCode: "KU", model: "Pixel" },
+  ]);
+  await track("เพลง SET", { projects: [["SET", 1]] });
+
+  assert.deepEqual((await musicOf("SET")).playback, DEFAULT_PLAYBACK);
+  assert.deepEqual((await musicOf("SET", busA)).playback, DEFAULT_PLAYBACK);
+  // x-device-id ที่ไม่รู้จัก — ทุกเครื่อง = เปิด
+  assert.deepEqual((await musicOf("SET", crypto.randomUUID())).playback, DEFAULT_PLAYBACK);
+});
+
+test("ตั้งค่า: ผู้ดูแลระบบเท่านั้น · โครงการไม่มี 404 · GET ได้ค่าเริ่มต้น + จอในรถของโครงการ", async () => {
+  assert.equal((await api("/api/admin/music/settings/SET", "GET", salesC)).status, 403);
+  assert.equal((await api("/api/admin/music/settings/SET", "GET", paC)).status, 403);
+  assert.equal((await api("/api/admin/music/settings/SET", "PUT", paC, settingsBody())).status, 403);
+  assert.equal((await api("/api/admin/music/settings/NOPE", "GET", adminC)).status, 404);
+  assert.equal((await api("/api/admin/music/settings/NOPE", "PUT", adminC, settingsBody())).status, 404);
+  const r = await api("/api/admin/music/settings/SET", "GET", adminC);
+  assert.equal(r.status, 200);
+  assert.deepEqual(
+    { ...r.body.settings, updatedAt: null },
+    { projectCode: "SET", enabled: true, allDevices: true, defaultVolumePct: 50, volumeSetAt: null, hours: [], tracksPerSet: null, restMinutes: null, installIds: [], updatedAt: null },
+  );
+  // โครงการที่กำหนดให้ก่อน แล้วค่อยโครงการที่ขอโฆษณาล่าสุด · ชื่อ = ชื่อเครื่อง → เลขทะเบียน → รุ่น
+  assert.deepEqual(
+    (r.body.devices as { installId: string; name: string }[]).map((d) => `${d.installId}=${d.name}`).sort(),
+    [`${busA}=รถ 1`, `${busB}=10-1234`].sort(),
+  );
+});
+
+test("ตั้งค่า: ตรวจค่า — ระดับเสียง · ช่วงเวลา · จำนวนเพลง/เวลาพักต้องคู่กัน · เครื่องต้องเป็นของโครงการ", async () => {
+  const bad = async (o: Record<string, unknown>) => {
+    const r = await api("/api/admin/music/settings/SET", "PUT", adminC, settingsBody(o));
+    assert.equal(r.status, 400, JSON.stringify(o));
+    return r.body as { error: string; message: string };
+  };
+  await bad({ defaultVolumePct: 101 });
+  await bad({ defaultVolumePct: -1 });
+  await bad({ defaultVolumePct: 50.5 });
+  await bad({ hours: Array.from({ length: 5 }, () => ({ start: "10:00", end: "11:00" })) });
+  await bad({ hours: [{ start: "24:00", end: "11:00" }] });
+  await bad({ hours: [{ start: "9:00", end: "11:00" }] });
+  assert.match((await bad({ hours: [{ start: "10:00", end: "10:00" }] })).message, /ต้องไม่เท่ากัน/);
+  assert.match((await bad({ tracksPerSet: 3 })).message, /ครบทั้งคู่/);
+  await bad({ restMinutes: 10 });
+  await bad({ tracksPerSet: 0, restMinutes: 10 });
+  await bad({ tracksPerSet: 51, restMinutes: 10 });
+  await bad({ tracksPerSet: 3, restMinutes: 0 });
+  await bad({ tracksPerSet: 3, restMinutes: 241 });
+  await bad({ installIds: ["not-a-uuid"] });
+  assert.equal((await bad({ allDevices: false, installIds: [busKu] })).error, "invalid_device");
+  assert.equal((await bad({ allDevices: false, installIds: [crypto.randomUUID()] })).error, "invalid_device");
+  assert.equal((await api("/api/admin/music/settings/SET", "PUT", adminC, { enabled: true })).status, 400);
+  // ยังไม่ได้บันทึกอะไร
+  assert.equal((await db.select().from(s.musicProjectSettings)).length, 0);
+  // ขอบเขตที่รับ: 4 ช่วง ข้ามเที่ยงคืน 1–50 เพลง 1–240 นาที 0/100 %
+  const ok = settingsBody({
+    defaultVolumePct: 0,
+    hours: [
+      { start: "00:00", end: "23:59" },
+      { start: "22:00", end: "02:00" },
+      { start: "10:00", end: "14:00" },
+      { start: "15:00", end: "16:00" },
+    ],
+    tracksPerSet: 50,
+    restMinutes: 240,
+  });
+  assert.equal((await api("/api/admin/music/settings/SET", "PUT", adminC, ok)).status, 200);
+  assert.equal((await api("/api/admin/music/settings/SET", "PUT", adminC, { ...ok, defaultVolumePct: 100, tracksPerSet: 1, restMinutes: 1 })).status, 200);
+});
+
+test("playback: ค่าตามที่ตั้ง · เลือกเครื่อง → enabled ต่อเครื่อง · จอป้าย (ไม่มี x-device-id) ตามสวิตช์โครงการ · ปิด = tracks ยังส่ง", async () => {
+  const before = await musicOf("SET");
+  const set = { allDevices: false, installIds: [busA.toUpperCase()], defaultVolumePct: 70, hours: [{ start: "10:00", end: "14:00" }], tracksPerSet: 3, restMinutes: 10 };
+  assert.equal((await api("/api/admin/music/settings/SET", "PUT", adminC, settingsBody(set))).status, 200);
+  const a = await musicOf("SET", busA);
+  assert.equal(typeof a.playback.volume_set_at, "string");
+  assert.notEqual(a.playback.volume_set_at, before.playback.volume_set_at);
+  assert.deepEqual(a.playback, {
+    enabled: true,
+    default_volume_pct: 70,
+    volume_set_at: a.playback.volume_set_at,
+    hours: [{ start: "10:00", end: "14:00" }],
+    tracks_per_set: 3,
+    rest_minutes: 10,
+  });
+  assert.equal((await musicOf("SET", busA.toUpperCase())).playback.enabled, true);
+  assert.equal((await musicOf("SET", busB)).playback.enabled, false);
+  assert.equal((await musicOf("SET", crypto.randomUUID())).playback.enabled, false);
+  assert.equal((await musicOf("SET")).playback.enabled, true);
+  // เครื่องที่ไม่ได้เลือกยังได้รายการเพลง (เก็บไฟล์ไว้ แค่ไม่เล่น)
+  assert.equal((await musicOf("SET", busB)).tracks.length, 1);
+  // โครงการอื่นไม่กระทบ
+  assert.deepEqual((await musicOf("KU", busB)).playback, DEFAULT_PLAYBACK);
+
+  // ปิดเพลงของโครงการ → ทุกเครื่องรวมจอป้าย enabled = false · tracks ยังส่ง
+  assert.equal((await api("/api/admin/music/settings/SET", "PUT", adminC, settingsBody({ ...set, enabled: false }))).status, 200);
+  for (const id of [busA, busB, undefined]) {
+    const m = await musicOf("SET", id);
+    assert.equal(m.playback.enabled, false);
+    assert.equal(m.tracks.length, 1);
+  }
+});
+
+test("volume_set_at เปลี่ยนเมื่อระดับเสียงเปลี่ยนหรือสั่งส่งซ้ำเท่านั้น · audit · ลบเครื่อง = หายจากรายการที่เลือก", async () => {
+  const base = settingsBody({ allDevices: false, installIds: [busA, busB], defaultVolumePct: 70 });
+  assert.equal((await api("/api/admin/music/settings/SET", "PUT", adminC, base)).status, 200);
+  const t1 = (await musicOf("SET")).playback.volume_set_at;
+  // แก้อย่างอื่น ระดับเสียงเท่าเดิม → ไม่ส่งระดับเสียงใหม่
+  assert.equal((await api("/api/admin/music/settings/SET", "PUT", adminC, { ...base, hours: [{ start: "06:00", end: "09:00" }] })).status, 200);
+  assert.equal((await musicOf("SET")).playback.volume_set_at, t1);
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal((await api("/api/admin/music/settings/SET", "PUT", adminC, { ...base, hours: [{ start: "06:00", end: "09:00" }], pushVolume: true })).status, 200);
+  const t2 = (await musicOf("SET")).playback.volume_set_at;
+  assert.ok(t2 && t2 !== t1);
+
+  const logs = await db.select().from(s.auditLogs).where(eq(s.auditLogs.entity, "music_settings")).orderBy(desc(s.auditLogs.id));
+  assert.equal(logs[0].action, "update");
+  assert.equal(logs[0].projectCode, "SET");
+  assert.equal(logs[0].entityLabel, "ตั้งค่าเพลง ตั้งค่า (SET)");
+  assert.match(logs[0].detail ?? "", /ส่งระดับเสียง 70 %/);
+  assert.ok(logs.some((l) => JSON.stringify(l.changes) === JSON.stringify({ hours: ["ทั้งวัน", "06:00–09:00"] })));
+  assert.ok(logs.some((l) => JSON.stringify(l.changes?.installIds) === JSON.stringify([["รถ 1"], ["10-1234", "รถ 1"].sort()])));
+
+  // ลบเครื่อง B (หน้าอุปกรณ์) → หายจากรายการที่เลือก
+  await db.delete(s.appInstalls).where(eq(s.appInstalls.installId, busB));
+  assert.deepEqual((await api("/api/admin/music/settings/SET", "GET", adminC)).body.settings.installIds, [busA]);
 });
 
 

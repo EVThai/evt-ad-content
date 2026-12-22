@@ -1,15 +1,15 @@
 // เพลงพื้นหลัง (AD-177) — ผู้ดูแลระบบเท่านั้น (ของระบบ ไม่ผูกผู้ลงโฆษณา/โครงการ เหมือนเวอร์ชันแอปและ key แอป)
 // อัปโหลดแนวเดียวกับคลังสื่อ: ขอ URL (สร้างแถวสื่อ + เพลง) → browser PUT เข้า R2 → ยืนยันพร้อม sha256 · ไฟล์เสียงของโฆษณายังปิดอยู่ (AD-122)
-// แอปได้ playlist ต่อโครงการที่ GET /api/station/projects/:code/music
+// แอปได้ playlist ต่อโครงการที่ GET /api/station/projects/:code/music · ตั้งค่าการเล่นต่อโครงการ (AD-178) ที่ /settings/:code
 import { randomUUID } from "crypto";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { getDb, schema } from "@evt/ad-db";
-import { MUSIC_LIMITS, musicSpecProblems } from "@evt/ad-shared";
-import { audit } from "../audit";
+import { MUSIC_LIMITS, MUSIC_PLAYBACK_LIMITS, musicPlaybackProblems, musicSpecProblems } from "@evt/ad-shared";
+import { audit, diffChanges } from "../audit";
 import { requireAdmin, type AdminEnv } from "../auth";
-import { listMusicTracks, nextPosition } from "../music";
+import { getMusicSettings, listMusicDevices, listMusicTracks, nextPosition } from "../music";
 import { storage } from "../r2";
 import { mediaR2Key, uploadProblem } from "./admin-media";
 
@@ -30,6 +30,28 @@ const uploadSchema = z.object({
 
 const issues = (e: z.ZodError) => e.issues.map((i) => i.message).join(" · ");
 
+// ตรวจค่าละเอียด (ช่วง/รูปแบบ/คู่กัน) ด้วย musicPlaybackProblems ที่ใช้ร่วมกับหน้าเว็บ
+const settingsSchema = z.object({
+  enabled: z.boolean(),
+  allDevices: z.boolean(),
+  installIds: z.array(z.string().regex(UUID, "รหัสเครื่องไม่ถูกต้อง")).max(1000),
+  defaultVolumePct: z.number(),
+  hours: z.array(z.object({ start: z.string(), end: z.string() })).max(MUSIC_PLAYBACK_LIMITS.maxWindows, `ช่วงเวลาเล่นได้ไม่เกิน ${MUSIC_PLAYBACK_LIMITS.maxWindows} ช่วง`),
+  tracksPerSet: z.number().nullable(),
+  restMinutes: z.number().nullable(),
+  /** ส่งระดับเสียงไปที่เครื่องอีกครั้งแม้ค่าเท่าเดิม (ให้ volume_set_at เปลี่ยน) */
+  pushVolume: z.boolean().optional(),
+});
+
+async function findProject(code: string) {
+  const [p] = await getDb()
+    .select({ code: s.projectRefs.projectCode, name: s.projectRefs.name })
+    .from(s.projectRefs)
+    .where(eq(s.projectRefs.projectCode, code))
+    .limit(1);
+  return p ?? null;
+}
+
 /** เพลงที่ยังไม่ลบ */
 async function findTrack(id: string) {
   if (!UUID.test(id)) return null;
@@ -46,6 +68,93 @@ export const adminMusicRoutes = new Hono<AdminEnv>()
   .use(requireAdmin(["super_admin"]))
 
   .get("/", async (c) => c.json({ tracks: await listMusicTracks(), limits: MUSIC_LIMITS }))
+
+  // ─── ตั้งค่าการเล่นต่อโครงการ (AD-178) — แอปได้เป็น playback ใน /api/station/projects/:code/music รอบ sync เพลงถัดไป ───
+  .get("/settings/:code", async (c) => {
+    const p = await findProject(c.req.param("code"));
+    if (!p) return c.json({ error: "not_found", message: "ไม่พบโครงการนี้" }, 404);
+    const settings = (await getMusicSettings(getDb(), [p.code])).get(p.code)!;
+    return c.json({ settings, devices: await listMusicDevices(getDb(), p.code, settings.installIds), limits: MUSIC_PLAYBACK_LIMITS });
+  })
+
+  .put("/settings/:code", async (c) => {
+    const parsed = settingsSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: "invalid_body", message: issues(parsed.error) }, 400);
+    const v = parsed.data;
+    const problems = musicPlaybackProblems(v);
+    if (problems.length) return c.json({ error: "invalid_body", message: problems.join(" · "), problems }, 400);
+    const p = await findProject(c.req.param("code"));
+    if (!p) return c.json({ error: "not_found", message: "ไม่พบโครงการนี้" }, 404);
+    const db = getDb();
+    const cur = (await getMusicSettings(db, [p.code])).get(p.code)!;
+    const want = [...new Set(v.installIds.map((i) => i.toLowerCase()))].sort();
+    // เลือกได้เฉพาะจอในรถของโครงการนี้ (หรือที่เลือกไว้แล้ว — เอาออกได้)
+    const devices = await listMusicDevices(db, p.code, [...new Set([...cur.installIds, ...want])]);
+    const allowed = new Set(devices.filter((d) => !d.otherProject || cur.installIds.includes(d.installId)).map((d) => d.installId));
+    if (want.some((i) => !allowed.has(i))) return c.json({ error: "invalid_device", message: "มีเครื่องที่ไม่ใช่จอในรถของโครงการนี้ — โหลดหน้าใหม่" }, 400);
+
+    const hours = v.hours.map((w) => ({ start: w.start, end: w.end }));
+    const now = new Date();
+    // ระดับเสียง "ส่งใหม่" เมื่อค่าเปลี่ยนหรือสั่งส่งซ้ำ — แอปใช้ค่านี้เมื่อ volume_set_at เปลี่ยน แล้วคนขับปรับเองต่อได้
+    const volumeChanged = v.defaultVolumePct !== cur.defaultVolumePct || v.pushVolume === true;
+    const volumeSetAt = volumeChanged ? now : cur.volumeSetAt ? new Date(cur.volumeSetAt) : null;
+    const nameOf = new Map(devices.map((d) => [d.installId, d.name]));
+    const fmtHours = (h: { start: string; end: string }[]) => (h.length ? h.map((w) => `${w.start}–${w.end}`).join(", ") : "ทั้งวัน");
+    const fmtSet = (t: number | null, m: number | null) => (t === null ? "เล่นต่อเนื่อง" : `${t} เพลง พัก ${m} นาที`);
+    const before = {
+      enabled: cur.enabled,
+      allDevices: cur.allDevices,
+      installIds: cur.installIds.map((i) => nameOf.get(i) ?? i.slice(0, 8)).sort(),
+      defaultVolumePct: cur.defaultVolumePct,
+      hours: fmtHours(cur.hours),
+      playSet: fmtSet(cur.tracksPerSet, cur.restMinutes),
+    };
+    const after = {
+      enabled: v.enabled,
+      allDevices: v.allDevices,
+      installIds: want.map((i) => nameOf.get(i) ?? i.slice(0, 8)).sort(),
+      defaultVolumePct: v.defaultVolumePct,
+      hours: fmtHours(hours),
+      playSet: fmtSet(v.tracksPerSet, v.restMinutes),
+    };
+    const changes = diffChanges(before, after);
+    if (!changes && !volumeChanged) return c.json({ ok: true, settings: cur });
+
+    const me = c.get("user");
+    await db.transaction(async (tx) => {
+      const row = {
+        enabled: v.enabled,
+        allDevices: v.allDevices,
+        defaultVolumePct: v.defaultVolumePct,
+        volumeSetAt,
+        hours,
+        tracksPerSet: v.tracksPerSet,
+        restMinutes: v.restMinutes,
+        updatedAt: now,
+        updatedBy: me.id,
+      };
+      await tx
+        .insert(s.musicProjectSettings)
+        .values({ projectCode: p.code, ...row })
+        .onConflictDoUpdate({ target: s.musicProjectSettings.projectCode, set: row });
+      await tx.delete(s.musicProjectDevices).where(eq(s.musicProjectDevices.projectCode, p.code));
+      if (want.length) await tx.insert(s.musicProjectDevices).values(want.map((installId) => ({ projectCode: p.code, installId })));
+      await audit(
+        {
+          userId: me.id,
+          action: "update",
+          entity: "music_settings",
+          entityId: p.code,
+          label: `ตั้งค่าเพลง ${p.name} (${p.code})`,
+          projectCode: p.code,
+          changes: changes ?? { defaultVolumePct: [cur.defaultVolumePct, v.defaultVolumePct] },
+          detail: volumeChanged ? `ส่งระดับเสียง ${v.defaultVolumePct} % ไปที่จอในรถ` : null,
+        },
+        tx,
+      );
+    });
+    return c.json({ ok: true, settings: (await getMusicSettings(db, [p.code])).get(p.code)! });
+  })
 
   .post("/upload-url", async (c) => {
     const parsed = uploadSchema.safeParse(await c.req.json().catch(() => null));
