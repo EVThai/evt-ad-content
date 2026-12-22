@@ -27,7 +27,7 @@ export default async function AdvertiserPage({ params }: { params: Promise<{ id:
         คลังสื่อของ{a.projectCode ? "โครงการ — ใช้กับคอนเทนต์โครงการ" : a.isEvt ? " EVT — ใช้กับประกาศระบบ" : "ผู้ลงโฆษณา — ใช้กับแคมเปญโฆษณาของรายนี้"}
       </p>
       {a.active ? (
-        <MediaManager advertiserId={a.id} media={media} limits={MEDIA_LIMITS} />
+        <MediaManager advertiserId={a.id} media={media} limits={MEDIA_LIMITS} canMusic={user.role === "super_admin"} />
       ) : (
         <p className="mt-6 text-sm text-gray-500">ผู้ลงโฆษณานี้ถูกปิดใช้ — อัปโหลดสื่อใหม่ไม่ได้</p>
       )}
