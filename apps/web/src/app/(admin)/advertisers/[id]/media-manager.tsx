@@ -2,6 +2,7 @@
 
 // อัปโหลดสื่อตรงเข้า R2: อ่าน metadata + คำนวณ sha256 ใน browser → ขอ presigned URL → PUT → ยืนยัน
 // ไฟล์ไม่ผ่านเซิร์ฟเวอร์ของเรา (Vercel รับ body ได้ราว 4.5 MB)
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { MEDIA_SPEC, mediaSpecProblems, type MEDIA_LIMITS, type MediaKind, type MediaMeta as Meta, type UploadKind } from "@evt/ad-shared";
@@ -81,12 +82,14 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
 }
 
 /** คลังสื่อของผู้ลงโฆษณาหนึ่งราย (AD-124) — อัปโหลดเข้าเจ้าของรายนี้ */
-export function MediaManager({ advertiserId, media, limits }: { advertiserId: string; media: MediaListItem[]; limits: Limits }) {
+export function MediaManager({ advertiserId, media, limits, canMusic = false }: { advertiserId: string; media: MediaListItem[]; limits: Limits; canMusic?: boolean }) {
   const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // ไฟล์เพลง (MP3/M4A) ไม่ใช่สื่อโฆษณา — ชี้ไปเมนูเพลงพื้นหลัง (AD-177)
+  const [musicFile, setMusicFile] = useState(false);
   const [busy, setBusy] = useState(false);
   // ค้นหาตามชื่อไฟล์หรือชนิด (AD-140)
   const [query, setQuery] = useState("");
@@ -94,7 +97,9 @@ export function MediaManager({ advertiserId, media, limits }: { advertiserId: st
 
   async function upload(file: File) {
     setError(null);
+    setMusicFile(false);
     const kind = kindOf(file.type, limits);
+    if (!kind && file.type.startsWith("audio/")) return setMusicFile(true);
     if (!kind) return setError(`ไม่รองรับไฟล์ชนิด ${file.type || "ไม่ทราบ"}`);
     if (file.size > limits[kind].maxBytes) return setError(`ไฟล์${KIND_LABELS[kind]}ต้องไม่เกิน ${formatBytes(limits[kind].maxBytes)}`);
     setBusy(true);
@@ -213,6 +218,18 @@ export function MediaManager({ advertiserId, media, limits }: { advertiserId: st
         {status && (
           <p role="status" className="mt-2 text-sm text-gray-700">
             {status}
+          </p>
+        )}
+        {musicFile && (
+          <p role="alert" className="mt-2 text-sm text-red-600">
+            ไฟล์เพลงอัปโหลดที่นี่ไม่ได้ — เพลงพื้นหลังที่จอในรถ (StationAnnouncer) และจอป้ายเล่น อัปโหลดที่เมนู{" "}
+            {canMusic ? (
+              <Link href="/music" className="font-medium text-brand underline">
+                เพลง
+              </Link>
+            ) : (
+              <>“เพลง” (ผู้ดูแลระบบ)</>
+            )}
           </p>
         )}
         {error && (
