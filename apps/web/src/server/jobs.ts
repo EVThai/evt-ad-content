@@ -4,7 +4,7 @@ import { getDb, schema as s } from "@evt/ad-db";
 import { ensureProjectAdvertiser } from "./advertisers";
 import { purgeAuditLogs } from "./audit";
 import { purgeBattery, rollupBattery } from "./battery";
-import { purgeLocations } from "./location";
+import { purgeLocations, thinLocations } from "./location";
 import { mediaInUse } from "./manifest";
 import { PLAY_LOG_MAX_AGE_DAYS, PLAY_LOG_RETENTION_DAYS } from "./play-retention";
 import { storage } from "./r2";
@@ -100,7 +100,9 @@ export async function rollupPlays() {
       set plays = excluded.plays, completed_plays = excluded.completed_plays, total_ms = excluded.total_ms`);
   // สรุปแบตรายวัน (AD-170) — รันในงานเดียวกันทุกชั่วโมง ไม่ต้องตั้ง cron เพิ่ม
   const batteryRows = await rollupBattery();
-  return { rows: res.rowCount ?? 0, appRows: app.rowCount ?? 0, batteryRows };
+  // thin พิกัดที่เก่ากว่า 24 ชม. เหลือ 1 จุด/30 วินาที (AD-179) — ช่วง 24–48 ชม. ที่แล้ว รอบที่พลาดไปยังถูกเก็บตก
+  const locationThinned = await thinLocations(getDb(), "recent");
+  return { rows: res.rowCount ?? 0, appRows: app.rowCount ?? 0, batteryRows, locationThinned };
 }
 
 /** ลบ log ดิบที่สรุปแล้วและเก่ากว่า PLAY_LOG_RETENTION_DAYS + session หมดอายุ + audit log หมดอายุ (AUDIT_RETENTION_DAYS) */
@@ -112,9 +114,11 @@ export async function purge() {
   const appLogs = await db.execute(sql`delete from app_play_logs where started_at < ${keep}`);
   const batteryLogs = await purgeBattery(db);
   const locationLogs = await purgeLocations(db);
+  // thin ทั้งช่วงที่เหลือ (เก่ากว่า 24 ชม.) — เก็บตกจุดที่แอปส่งค้างมาทีหลัง (AD-179)
+  const locationThinned = await thinLocations(db, "all");
   const sessions = await db.execute(sql`delete from sessions where expires_at < now()`);
   const auditLogs = await purgeAuditLogs(db);
-  return { playLogs: logs.rowCount ?? 0, appPlayLogs: appLogs.rowCount ?? 0, batteryLogs, locationLogs, sessions: sessions.rowCount ?? 0, auditLogs };
+  return { playLogs: logs.rowCount ?? 0, appPlayLogs: appLogs.rowCount ?? 0, batteryLogs, locationLogs, locationThinned, sessions: sessions.rowCount ?? 0, auditLogs };
 }
 
 /** ลบ object ใน R2 ที่ไม่ใช้แล้ว (AD-403) — แถว media_assets ยังอยู่ แค่บันทึก purged_at

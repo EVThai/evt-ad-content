@@ -1,4 +1,5 @@
 // พิกัดดิบจากแอป (AD-175): รับเป็นชุด · กันซ้ำ · ไม่รับเก่าเกิน 7 วัน/ล้ำอนาคต/0,0 · ตำแหน่งล่าสุด · ดูย้อนหลัง · CSV (บันทึกการใช้งาน) · สิทธิ์ · purge · ลบเครื่อง
+// · AD-179 (แอปส่งทุก 1 วินาที): thin เก่ากว่า 24 ชม. เหลือ 1 จุด/30 วินาที/เครื่อง · JSON แผนที่ลดจุด (CSV ทุกจุด)
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import bcrypt from "bcryptjs";
@@ -7,7 +8,8 @@ import { createTestDb, s } from "./helpers/db.mts";
 
 const db = await createTestDb();
 const { app } = await import("../src/server/app");
-const { purge } = await import("../src/server/jobs");
+const { purge, rollupPlays } = await import("../src/server/jobs");
+const { thinLocations, LOCATION_THIN_SECONDS } = await import("../src/server/location");
 
 const PASSWORD = "Passw0rd-12345";
 await db.insert(s.projectRefs).values([{ projectCode: "CU", name: "จุฬา" }, { projectCode: "KU", name: "เกษตร" }]);
@@ -23,13 +25,18 @@ const cookieFor = async (role: string) =>
     ?.split(";")[0] ?? "";
 const C = { root: await cookieFor("super_admin"), pa: await cookieFor("project_admin") };
 const apiKey = ((await (await app.request("/api/admin/app-keys", { method: "POST", headers: { cookie: C.root, "content-type": "application/json" }, body: JSON.stringify({ label: "t" }) })).json()) as { apiKey: string }).apiKey;
-const reg = (await (
-  await app.request("/api/station/devices/register", {
-    method: "POST",
-    headers: { "x-api-key": apiKey, "content-type": "application/json" },
-    body: JSON.stringify({ install_id: "33333333-0000-4000-8000-000000000001", app_version: "1.0.6", model: "Galaxy A07" }),
-  })
-).json()) as { device_id: string; device_key: string };
+const register = async (installId: string) => {
+  const d = (await (
+    await app.request("/api/station/devices/register", {
+      method: "POST",
+      headers: { "x-api-key": apiKey, "content-type": "application/json" },
+      body: JSON.stringify({ install_id: installId, app_version: "1.0.6", model: "Galaxy A07" }),
+    })
+  ).json()) as { device_id: string; device_key: string };
+  await db.update(s.appInstalls).set({ projectCode: "CU", assignedProjectCode: "CU" }).where(eq(s.appInstalls.id, d.device_id));
+  return d;
+};
+const reg = await register("33333333-0000-4000-8000-000000000001");
 await db.update(s.appInstalls).set({ label: "รถ 5", projectCode: "CU", assignedProjectCode: "CU" }).where(eq(s.appInstalls.id, reg.device_id));
 
 const send = (points: unknown[], key = reg.device_key) =>
@@ -110,5 +117,67 @@ describe("หลังบ้าน", () => {
     assert.equal((await logs()).length, 5);
     await app.request(`/api/admin/app-installs/${reg.device_id}`, { method: "DELETE", headers: { cookie: C.root } });
     assert.equal((await db.select().from(s.appLocationLogs)).length, 0);
+  });
+});
+
+describe("แอปส่งทุก 1 วินาที (AD-179)", () => {
+  const STEP = LOCATION_THIN_SECONDS * 1000;
+  /** ขอบ bucket 30 วินาทีที่ใกล้ (ก่อน) เวลาที่กำหนด */
+  const bucketStart = (msAgo: number) => Math.floor((Date.now() - msAgo) / STEP) * STEP;
+  const rows = (installId: string, startMs: number, seconds: number[]) =>
+    seconds.map((sec) => ({ appInstallId: installId, at: new Date(startMs + sec * 1000), lat: 13.7 + sec / 1e5, lng: 100.5 }));
+  const secondsOf = async (installId: string, startMs: number) =>
+    (await db.select({ at: s.appLocationLogs.at }).from(s.appLocationLogs).where(eq(s.appLocationLogs.appInstallId, installId)))
+      .map((r) => (r.at.getTime() - startMs) / 1000)
+      .sort((a, b) => a - b);
+
+  test("thin ทุกชั่วโมง: เก่ากว่า 24 ชม. เหลือจุดแรก (ตามเวลา ไม่ใช่ลำดับที่เพิ่ม) ของแต่ละ 30 วินาที · แยกต่อเครื่อง · ไม่แตะ < 24 ชม. และ > 48 ชม.", async () => {
+    const a = await register("33333333-0000-4000-8000-000000000002");
+    const b = await register("33333333-0000-4000-8000-000000000003");
+    const old = bucketStart(30 * 3600e3); // ~30 ชม.ก่อน
+    const fresh = bucketStart(3600e3); // ~1 ชม.ก่อน (ยังละเอียด)
+    const older = bucketStart(3 * 86400e3); // 3 วันก่อน — นอกช่วงรายชั่วโมง ให้ purge รายวันเก็บ
+    // เพิ่มจุดท้ายก่อน (id น้อยกว่า) — จุดที่เหลือต้องเป็นจุดแรกตามเวลา
+    await db.insert(s.appLocationLogs).values(rows(a.device_id, old, [29, 5, 31, 59]));
+    await db.insert(s.appLocationLogs).values(rows(a.device_id, old, [0, 1, 2, 30, 60]));
+    await db.insert(s.appLocationLogs).values(rows(b.device_id, old, [10, 11, 12, 40]));
+    await db.insert(s.appLocationLogs).values(rows(a.device_id, fresh, [0, 1, 2, 3, 4]));
+    await db.insert(s.appLocationLogs).values(rows(a.device_id, older, [0, 1, 2]));
+
+    const r = await rollupPlays();
+    assert.equal(r.locationThinned, 6 + 2);
+    assert.deepEqual(await secondsOf(a.device_id, old), [
+      ...[0, 1, 2, 3, 4].map((x) => x + (fresh - old) / 1000),
+      0, 30, 60,
+      ...[0, 1, 2].map((x) => x + (older - old) / 1000),
+    ].sort((x, y) => x - y));
+    assert.deepEqual(await secondsOf(b.device_id, old), [10, 40]);
+    // รันซ้ำ = ไม่มีอะไรให้ลบ
+    assert.equal(await thinLocations(), 0);
+
+    // purge รายวัน thin ทั้งช่วงที่เหลือ (ช่วง 3 วันก่อน)
+    const p = await purge();
+    assert.equal(p.locationThinned, 2);
+    assert.deepEqual((await secondsOf(a.device_id, older)).filter((x) => x < 60), [0]);
+    assert.equal((await secondsOf(a.device_id, fresh)).filter((x) => x >= 0).length, 5);
+  });
+
+  test("JSON แผนที่: 1 วัน = 1 จุด/5 วินาที · 7 วัน = 1 จุด/30 วินาที · เรียงตามเวลา · CSV ยังได้ทุกจุด", async () => {
+    const c = await register("33333333-0000-4000-8000-000000000004");
+    const start = bucketStart(2 * 3600e3);
+    await db.insert(s.appLocationLogs).values(rows(c.device_id, start, Array.from({ length: 60 }, (_, i) => 59 - i)));
+    const get = async (days: number) =>
+      (await (await app.request(`/api/admin/app-installs/${c.device_id}/locations?days=${days}`, { headers: { cookie: C.root } })).json()) as {
+        days: number;
+        points: { at: string; lat: number }[];
+      };
+    const secs = (p: { at: string }[]) => p.map((x) => (Date.parse(x.at) - start) / 1000);
+    const d1 = await get(1);
+    assert.equal(d1.days, 1);
+    assert.deepEqual(secs(d1.points), [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55]);
+    assert.equal(d1.points[1].lat, 13.7 + 5 / 1e5);
+    assert.deepEqual(secs((await get(7)).points), [0, 30]);
+    const csv = await (await app.request(`/api/admin/app-installs/${c.device_id}/locations.csv?days=1`, { headers: { cookie: C.root } })).text();
+    assert.equal(csv.trim().split("\r\n").length, 61);
   });
 });

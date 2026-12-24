@@ -1,4 +1,5 @@
 // ข้อมูลรถ (AD-160): เลขทะเบียนจากแอป (พร้อมเส้นทาง / แยก) · งดให้บริการ · เลข Chassis จากเว็บ · ส่งกลับใน device/state · audit
+// · device/vehicle (AD-179) อ่านอย่างเดียว ให้แอปดึงเลข Chassis
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import bcrypt from "bcryptjs";
@@ -35,7 +36,7 @@ const KEY = reg.device_key;
 const row = async () => (await db.select().from(s.appInstalls).where(eq(s.appInstalls.id, reg.device_id)))[0];
 const lastAudit = async () => (await db.select().from(s.auditLogs).where(eq(s.auditLogs.entityId, reg.device_id)).orderBy(desc(s.auditLogs.id)).limit(1))[0];
 const state = async () =>
-  (await (await app.request("/api/station/device/state", { headers: { "x-api-key": apiKey, "x-device-key": KEY } })).json()) as { plate_number: string | null; out_of_service: boolean };
+  (await (await app.request("/api/station/device/state", { headers: { "x-api-key": apiKey, "x-device-key": KEY } })).json()) as { plate_number: string | null; chassis_number: string | null; out_of_service: boolean };
 
 describe("เลขทะเบียนจากแอป", () => {
   test("ส่งพร้อมเส้นทาง → บันทึก (ยุบช่องว่าง) · audit ผู้ทำเป็นเครื่อง · device/state ส่งกลับ", async () => {
@@ -176,5 +177,41 @@ describe("หลังบ้าน", () => {
 
   test("ผู้ดูแลโครงการอื่นแก้เครื่อง CU ไม่ได้", async () => {
     assert.equal((await patch(C.pa, { chassisNumber: "ABC" })).status, 404);
+  });
+});
+
+describe("แอปดึงข้อมูลรถ (AD-179)", () => {
+  const vehicle = (key?: string) => app.request("/api/station/device/vehicle", { headers: { "x-api-key": apiKey, ...(key !== undefined ? { "x-device-key": key } : {}) } });
+  const patch = (body: unknown) =>
+    app.request(`/api/admin/app-installs/${reg.device_id}`, { method: "PATCH", headers: { cookie: C.root, "content-type": "application/json" }, body: JSON.stringify(body) });
+
+  test("device/state ส่ง chassis_number คู่กับ plate_number (ยังไม่กรอก = null)", async () => {
+    const before = await state();
+    assert.equal(before.chassis_number, null);
+    await patch({ chassisNumber: "mr0fz29g001234567" });
+    const after = await state();
+    assert.deepEqual([after.plate_number, after.chassis_number], ["2ขค 5678", "MR0FZ29G001234567"]);
+  });
+
+  test("device/vehicle → { plate_number, chassis_number, out_of_service } · private, no-cache · ไม่แตะ last_seen หรือค่าอื่น", async () => {
+    const before = await row();
+    const r = await vehicle(KEY);
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get("cache-control"), "private, no-cache");
+    assert.deepEqual(await r.json(), { plate_number: "2ขค 5678", chassis_number: "MR0FZ29G001234567", out_of_service: false });
+    assert.deepEqual(await row(), before);
+  });
+
+  test("ไม่มี key / key สั้น → 401 unauthorized · key ไม่รู้จัก → 401 unregistered · ปิดใช้ → 403", async () => {
+    assert.equal((await vehicle()).status, 401);
+    assert.equal((await vehicle("short")).status, 401);
+    const r = await vehicle("x".repeat(40));
+    assert.equal(r.status, 401);
+    assert.equal(((await r.json()) as { error: string }).error, "unregistered");
+    await db.update(s.appInstalls).set({ disabledAt: new Date() }).where(eq(s.appInstalls.id, reg.device_id));
+    const d = await vehicle(KEY);
+    assert.equal(d.status, 403);
+    assert.equal(((await d.json()) as { error: string }).error, "disabled");
+    await db.update(s.appInstalls).set({ disabledAt: null }).where(eq(s.appInstalls.id, reg.device_id));
   });
 });

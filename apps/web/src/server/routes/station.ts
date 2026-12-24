@@ -435,7 +435,7 @@ export const stationRoutes = new Hono()
     return c.json({ accepted: values.length, rejected });
   })
 
-  // พิกัดดิบ (AD-175): แอปเก็บทุก ~30 วินาทีขณะเปิดเส้นทาง แล้วส่งเป็นชุด (สูงสุด 500 จุด) · ส่งซ้ำได้ (เครื่อง+เวลาเดิม ข้าม)
+  // พิกัดดิบ (AD-175): แอปเก็บทุก 1 วินาทีขณะเปิดเส้นทาง ส่งเป็นชุดทุก ~10 วินาที (AD-179 · สูงสุด 500 จุด) · ส่งซ้ำได้ (เครื่อง+เวลาเดิม ข้าม)
   .post("/device/locations", async (c) => {
     const key = c.req.header("x-device-key");
     if (!key || key.length < 20) return c.json(unauthorized, 401);
@@ -493,6 +493,8 @@ export const stationRoutes = new Hono()
       assigned_route_id: d.assignedRouteId,
       // ข้อมูลรถที่เว็บเก็บไว้ (AD-160) — แอปที่ติดตั้งใหม่ใช้เติมช่องเลขทะเบียน
       plate_number: d.plateNumber,
+      // เลข Chassis กรอกบนเว็บ (AD-160) — แอปเก็บไว้ในเครื่อง (AD-179)
+      chassis_number: d.chassisNumber,
       out_of_service: d.outOfService,
       ads_refresh_at: d.adsRefreshAt?.toISOString() ?? null,
       // ผู้ดูแลกด "สั่งอัปเดตแอป" (AD-169) — แอปเช็กเวอร์ชันทันทีเมื่อค่านี้ใหม่กว่าที่เคยทำ
@@ -500,6 +502,22 @@ export const stationRoutes = new Hono()
       ...(await stateAnnouncements(db, knownProject, currentRouteId, d.id, new URL(c.req.url).origin)),
       server_time: new Date().toISOString(),
     });
+  })
+
+  // ข้อมูลรถ (AD-179): แอปเรียกตอนเปิดถ้ายังไม่มีเลข Chassis ในเครื่อง — อ่านอย่างเดียว ไม่แตะ last_seen หรือค่าอื่น
+  .get("/device/vehicle", async (c) => {
+    const key = c.req.header("x-device-key");
+    if (!key || key.length < 20) return c.json(unauthorized, 401);
+    const i = schema.appInstalls;
+    const [d] = await getDb()
+      .select({ disabledAt: i.disabledAt, plateNumber: i.plateNumber, chassisNumber: i.chassisNumber, outOfService: i.outOfService })
+      .from(i)
+      .where(eq(i.deviceKeyHash, sha256Hex(key)))
+      .limit(1);
+    if (!d) return c.json({ error: "unregistered", message: "ไม่พบเครื่องนี้ — ลงทะเบียนใหม่" }, 401);
+    if (d.disabledAt) return c.json(disabled, 403);
+    c.header("Cache-Control", "private, no-cache");
+    return c.json({ plate_number: d.plateNumber, chassis_number: d.chassisNumber, out_of_service: d.outOfService });
   })
 
   // ไฟล์แนบประกาศฉุกเฉิน (AD-137) — เฉพาะประกาศที่ยังไม่หมดเวลา/ไม่ถูกยกเลิก

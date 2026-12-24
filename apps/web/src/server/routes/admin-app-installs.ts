@@ -9,7 +9,7 @@ import { audit, diffChanges } from "../audit";
 import { canAccessProject, requireAdmin, type AdminEnv, type SessionUser } from "../auth";
 import { isOutdated } from "../app-version";
 import { BATTERY_PERIODS, batteryAnalysis, batteryDailyCsv, batteryHistory, batteryInsights } from "../battery";
-import { locationCsv, locationDays, locationTrack } from "../location";
+import { locationCsv, locationDays, locationMapTrack, locationTrack } from "../location";
 
 /** ช่วงวิเคราะห์แบต 1 / 7 / 30 วัน — ค่าอื่น = 7 */
 export const batteryDays = (v: string | undefined) => ((BATTERY_PERIODS as readonly number[]).includes(Number(v)) ? Number(v) : 7);
@@ -152,12 +152,13 @@ export const adminAppInstallRoutes = new Hono<AdminEnv>()
     return c.json(await batteryHistory(cur.id, (BATTERY_PERIODS as readonly number[]).includes(d) ? d : 1));
   })
 
-  // พิกัดของเครื่อง (AD-175) — ?days=1|7 · JSON สำหรับหน้าเว็บ · CSV ส่งออก (บันทึกการใช้งาน)
+  // พิกัดของเครื่อง (AD-175) — ?days=1|7 · JSON สำหรับแผนที่ ลดจุดเหลือ 1 จุด/5 วินาที (1 วัน) หรือ /30 วินาที (7 วัน) (AD-179)
+  // · CSV ส่งออกทุกจุด (บันทึกการใช้งาน)
   .get("/:id/locations", async (c) => {
     const cur = await findVisible(c.get("user"), c.req.param("id"));
     if (!cur) return c.json({ error: "not_found" }, 404);
     const days = locationDays(c.req.query("days"));
-    const rows = await locationTrack(cur.id, days);
+    const rows = await locationMapTrack(cur.id, days);
     return c.json({ days, points: rows.map((r) => ({ ...r, at: r.at.toISOString() })) });
   })
   .get("/:id/locations.csv", async (c) => {
